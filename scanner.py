@@ -281,8 +281,18 @@ def scan_file(path: Path) -> list[Finding]:
                 )
         # A01 — form without a CSRF token. A form spans lines, so this is a
         # file-level check: flag a <form>...</form> block with no csrf
-        # token field inside it.
+        # token field inside it. Only forms that submit to a server can be
+        # forged: a form with no action (or action="#"/javascript:) is
+        # handled by JavaScript in the browser and never posts anywhere.
         for form in re.finditer(r"<form\b[^>]*>", text, flags=re.IGNORECASE):
+            tag = form.group(0)
+            action = re.search(
+                r"action\s*=\s*['\"]([^'\"]*)['\"]", tag, flags=re.IGNORECASE
+            )
+            if action is None or action.group(1).strip() in ("", "#"):
+                continue
+            if action.group(1).strip().lower().startswith("javascript:"):
+                continue
             close = text.find("</form>", form.end())
             block = text[form.start():close if close != -1 else len(text)]
             if re.search(r"csrf", block, flags=re.IGNORECASE):
