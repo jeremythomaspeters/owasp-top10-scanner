@@ -222,13 +222,30 @@ def scan_file(path: Path) -> list[Finding]:
     return findings
 
 
-def scan_path(root: Path) -> list[Finding]:
+def is_test_file(path: Path) -> bool:
+    """True for test files and files under test directories.
+
+    Test fixtures routinely trip heuristic checks on purpose (fake http://
+    URLs, dummy secrets, deliberately vulnerable code), so they are skipped
+    by default. Use --include-tests to scan them anyway.
+    """
+    if path.name == "conftest.py":
+        return True
+    if any(part in {"tests", "test", "__tests__"} for part in path.parts):
+        return True
+    stem = path.stem
+    return stem.startswith("test_") or stem.endswith("_test") or stem.endswith(".test")
+
+
+def scan_path(root: Path, include_tests: bool = False) -> list[Finding]:
     findings: list[Finding] = []
     skip_dirs = {".git", "__pycache__", "node_modules", ".venv", "venv", "dist", "build"}
     if root.is_file():
         return scan_file(root)
     for path in sorted(root.rglob("*")):
         if path.is_dir() or any(part in skip_dirs for part in path.parts):
+            continue
+        if not include_tests and is_test_file(path):
             continue
         if path.suffix in CODE_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
             findings.extend(scan_file(path))
@@ -246,6 +263,10 @@ def main(argv: list[str] | None = None) -> int:
         choices=list(SEVERITY_RANK),
         help="only report findings at or above this severity (default: low)",
     )
+    parser.add_argument(
+        "--include-tests", action="store_true",
+        help="also scan test files and test directories (skipped by default)",
+    )
     args = parser.parse_args(argv)
 
     root = Path(args.path)
@@ -253,7 +274,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: no such file or directory: {root}", file=sys.stderr)
         return 2
 
-    findings = scan_path(root)
+    findings = scan_path(root, include_tests=args.include_tests)
     threshold = SEVERITY_RANK[args.min_severity]
     findings = [f for f in findings if SEVERITY_RANK[f.severity] >= threshold]
     findings.sort(key=lambda f: (-SEVERITY_RANK[f.severity], f.file, f.line))

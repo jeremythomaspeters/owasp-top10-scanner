@@ -34,10 +34,16 @@ python scanner.py /path/to/your/project
 
 # Only show high severity and above, as JSON (for CI)
 python scanner.py /path/to/your/project --min-severity high --json
+
+# Scan test files too (skipped by default — fixtures use fake URLs and
+# dummy secrets on purpose, which trips the heuristics)
+python scanner.py /path/to/your/project --include-tests
 ```
 
 Exit code is `1` when findings are reported at or above the minimum severity,
-`0` when clean — so it can gate a CI pipeline.
+`0` when clean — so it can gate a CI pipeline. Test files (`tests/`,
+`test_*.py`, `*_test.js`, `conftest.py`, and friends) are skipped by default
+for the same reason: their fixtures are deliberately fake.
 
 ## What it checks
 
