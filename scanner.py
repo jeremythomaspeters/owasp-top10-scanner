@@ -174,8 +174,50 @@ CHECKS = [
 ]
 
 # File types the scanner reads. Requirements files get the A03 check only.
+# HTML files get the generic checks plus HTML_CHECKS below.
 CODE_EXTENSIONS = {".py", ".js", ".ts", ".jsx", ".tsx"}
+HTML_EXTENSIONS = {".html", ".htm"}
 REQUIREMENTS_NAMES = {"requirements.txt", "requirements-dev.txt"}
+
+# HTML-only checks: same tuple shape as CHECKS, run only on .html/.htm.
+# The generic A04 plain-HTTP check already covers mixed content
+# (<script src="http://...">), so it is not duplicated here.
+HTML_CHECKS = [
+    # A05 — Injection (XSS)
+    (
+        "A05", "Inline event handler attribute",
+        "medium", re.compile(r"(?i)\son(click|dblclick|mouseover|mouseout|mousedown|mouseup|keydown|keyup|keypress|submit|load|error|focus|blur|change|input)\s*="),
+        "Move the handler into a script with addEventListener and encode any "
+        "user data before inserting it. Inline handlers mix code with markup "
+        "and are a classic XSS vector.",
+    ),
+    (
+        "A05", "javascript: URL in link",
+        "medium", re.compile(r"(?i)href\s*=\s*['\"]\s*javascript:"),
+        "Never use javascript: URLs — they execute code in the page's context. "
+        "Use a button with a click handler, or a plain link to a real URL.",
+    ),
+    (
+        "A05", "iframe without sandbox attribute",
+        "medium", re.compile(r"<iframe(?![^>]*\bsandbox\b)"),
+        "Add a sandbox attribute (e.g. sandbox=\"allow-scripts\") so framed "
+        "content cannot navigate the top page, run plugins, or submit forms "
+        "beyond what you allow.",
+    ),
+    (
+        "A05", "target=_blank without rel=noopener",
+        "low", re.compile(r"<a[^>]*target\s*=\s*['\"]_blank['\"](?![^>]*noopener)"),
+        "Add rel=\"noopener\" (or noreferrer) so the opened page cannot reach "
+        "back with window.opener and rewrite the original tab (tabnabbing).",
+    ),
+    # A07 — Authentication Failures
+    (
+        "A07", "Password input with autocomplete enabled",
+        "low", re.compile(r"<input[^>]*type\s*=\s*['\"]password['\"](?![^>]*autocomplete\s*=\s*['\"](off|new-password)['\"])"),
+        "Set autocomplete=\"new-password\" (or off) on password fields so the "
+        "browser does not store credentials where other scripts can read them.",
+    ),
+]
 
 
 def scan_file(path: Path) -> list[Finding]:
@@ -186,6 +228,7 @@ def scan_file(path: Path) -> list[Finding]:
         return findings
     lines = text.splitlines()
     is_requirements = path.name in REQUIREMENTS_NAMES
+    is_html = path.suffix in HTML_EXTENSIONS
 
     for category, title, severity, pattern, recommendation in CHECKS:
         if is_requirements and category != "A03":
@@ -219,6 +262,47 @@ def scan_file(path: Path) -> list[Finding]:
                     recommendation=recommendation,
                 )
             )
+
+    if is_html:
+        for category, title, severity, pattern, recommendation in HTML_CHECKS:
+            for lineno, line in enumerate(lines, start=1):
+                if not pattern.search(line):
+                    continue
+                findings.append(
+                    Finding(
+                        category=category,
+                        title=title,
+                        severity=severity,
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=recommendation,
+                    )
+                )
+        # A01 — form without a CSRF token. A form spans lines, so this is a
+        # file-level check: flag a <form>...</form> block with no csrf
+        # token field inside it.
+        for form in re.finditer(r"<form\b[^>]*>", text, flags=re.IGNORECASE):
+            close = text.find("</form>", form.end())
+            block = text[form.start():close if close != -1 else len(text)]
+            if re.search(r"csrf", block, flags=re.IGNORECASE):
+                continue
+            lineno = text.count("\n", 0, form.start()) + 1
+            findings.append(
+                Finding(
+                    category="A01",
+                    title="Form without CSRF token",
+                    severity="medium",
+                    file=str(path),
+                    line=lineno,
+                    snippet=lines[lineno - 1].strip()[:160],
+                    recommendation=(
+                        "Add a CSRF token hidden field to the form and validate "
+                        "it server-side. Without one, another site can submit "
+                        "the form as the logged-in user."
+                    ),
+                )
+            )
     return findings
 
 
@@ -247,7 +331,7 @@ def scan_path(root: Path, include_tests: bool = False) -> list[Finding]:
             continue
         if not include_tests and is_test_file(path):
             continue
-        if path.suffix in CODE_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
+        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
             findings.extend(scan_file(path))
     return findings
 
