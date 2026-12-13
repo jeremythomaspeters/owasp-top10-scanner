@@ -1,7 +1,7 @@
 # OWASP Top 10 Scanner
 
 A small, dependency-free static scanner that checks Python, JavaScript/TypeScript,
-and HTML code against the **OWASP Top 10 (2025)** — the ten most critical security risks to
+HTML, and CSS code against the **OWASP Top 10 (2025)** — the ten most critical security risks to
 web applications, ordered by prevalence and impact.
 
 This is a learning tool and a first line of defence, not a replacement for a real
@@ -31,6 +31,7 @@ Source: [OWASP Top 10](https://github.com/OWASP/Top10/)
 # Scan a file or directory
 python scanner.py examples/vulnerable.py
 python scanner.py examples/vulnerable.html
+python scanner.py examples/vulnerable.css
 python scanner.py /path/to/your/project
 
 # Only show high severity and above, as JSON (for CI)
@@ -53,8 +54,8 @@ for the same reason: their fixtures are deliberately fake.
 | A01 | Web routes (flagged for authorization review), forms without a CSRF token |
 | A02 | `DEBUG = True`, wildcard CORS (`*`) |
 | A03 | Unpinned versions in `requirements.txt` |
-| A04 | `hashlib.md5` / `sha1`, hardcoded secrets, `http://` URLs (including mixed content in HTML) |
-| A05 | SQL string formatting in `execute()`, `shell=True`, `eval()`/`exec()`, `innerHTML`, inline event handlers, `javascript:` URLs, unsandboxed `<iframe>`, `target="_blank"` without `rel="noopener"` |
+| A04 | `hashlib.md5` / `sha1`, hardcoded secrets, `http://` URLs (including mixed content in HTML and CSS) |
+| A05 | SQL string formatting in `execute()`, `shell=True`, `eval()`/`exec()`, `innerHTML`, inline event handlers, `javascript:` URLs, unsandboxed `<iframe>`, `target="_blank"` without `rel="noopener"`, CSS value-attribute selectors (exfiltration), `expression()` / `behavior:` in CSS |
 | A06 | Login routes without rate limiting (review prompt) |
 | A07 | Hardcoded `SECRET_KEY`, session cookies without `HttpOnly`/`Secure`, password inputs with autocomplete on |
 | A08 | `pickle.loads`, `yaml.load` (use `yaml.safe_load`) |

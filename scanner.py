@@ -175,9 +175,39 @@ CHECKS = [
 
 # File types the scanner reads. Requirements files get the A03 check only.
 # HTML files get the generic checks plus HTML_CHECKS below.
+# CSS files get the generic checks plus CSS_CHECKS below.
 CODE_EXTENSIONS = {".py", ".js", ".ts", ".jsx", ".tsx"}
 HTML_EXTENSIONS = {".html", ".htm"}
+CSS_EXTENSIONS = {".css"}
 REQUIREMENTS_NAMES = {"requirements.txt", "requirements-dev.txt"}
+
+# CSS-only checks: same tuple shape as CHECKS, run only on .css.
+# The generic A04 plain-HTTP check already covers quoted http:// URLs in
+# CSS (e.g. url("http://...")), so the check below only covers the
+# unquoted form.
+CSS_CHECKS = [
+    # A04 — Cryptographic Failures
+    (
+        "A04", "Plain HTTP resource in CSS",
+        "medium", re.compile(r"(?i)url\(\s*http://"),
+        "Load fonts, images, and imports over HTTPS. A plain-HTTP resource "
+        "on an HTTPS page is mixed content: it can be intercepted or swapped.",
+    ),
+    # A05 — Injection (CSS exfiltration / executable CSS)
+    (
+        "A05", "Value attribute selector (CSS exfiltration)",
+        "medium", re.compile(r"\[value\^="),
+        "Attribute selectors on input values let injected CSS read a field "
+        "character by character (each prefix match triggers a different "
+        "background URL). Never allow untrusted CSS with value selectors.",
+    ),
+    (
+        "A05", "Executable CSS (expression / behavior / javascript:)",
+        "medium", re.compile(r"(?i)expression\s*\(|-moz-binding|behavior\s*:|url\(\s*['\"]?\s*javascript:"),
+        "CSS must never execute code. expression() and behavior: are legacy IE "
+        "vectors and javascript: URLs run script — remove them.",
+    ),
+]
 
 # HTML-only checks: same tuple shape as CHECKS, run only on .html/.htm.
 # The generic A04 plain-HTTP check already covers mixed content
@@ -229,6 +259,7 @@ def scan_file(path: Path) -> list[Finding]:
     lines = text.splitlines()
     is_requirements = path.name in REQUIREMENTS_NAMES
     is_html = path.suffix in HTML_EXTENSIONS
+    is_css = path.suffix in CSS_EXTENSIONS
 
     for category, title, severity, pattern, recommendation in CHECKS:
         if is_requirements and category != "A03":
@@ -236,7 +267,7 @@ def scan_file(path: Path) -> list[Finding]:
         if not is_requirements and category == "A03":
             continue
         for lineno, line in enumerate(lines, start=1):
-            if line.strip().startswith("#"):
+            if not is_css and line.strip().startswith("#"):
                 continue  # comments are documentation, not code
             if not pattern.search(line):
                 continue
@@ -313,6 +344,22 @@ def scan_file(path: Path) -> list[Finding]:
                     ),
                 )
             )
+    if is_css:
+        for category, title, severity, pattern, recommendation in CSS_CHECKS:
+            for lineno, line in enumerate(lines, start=1):
+                if not pattern.search(line):
+                    continue
+                findings.append(
+                    Finding(
+                        category=category,
+                        title=title,
+                        severity=severity,
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=recommendation,
+                    )
+                )
     return findings
 
 
@@ -341,7 +388,7 @@ def scan_path(root: Path, include_tests: bool = False) -> list[Finding]:
             continue
         if not include_tests and is_test_file(path):
             continue
-        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
+        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS | CSS_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
             findings.extend(scan_file(path))
     return findings
 

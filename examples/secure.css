@@ -1,0 +1,4 @@
+@import url(https://fonts.example/css);
+body { font-family: sans-serif; }
+#header { color: #333; }
+.logo { background: url("https://example.com/logo.png"); }

