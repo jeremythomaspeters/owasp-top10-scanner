@@ -1,0 +1,96 @@
+# OWASP Top 10 Scanner
+
+A small, dependency-free static scanner that checks Python and JavaScript/TypeScript
+code against the **OWASP Top 10 (2025)** — the ten most critical security risks to
+web applications, ordered by prevalence and impact.
+
+This is a learning tool and a first line of defence, not a replacement for a real
+security review. Every finding is a heuristic: read the surrounding code before
+reporting or fixing it. A clean scan is not proof of security.
+
+## The OWASP Top 10 (2025)
+
+| ID | Vulnerability | Core Risk |
+|----|---------------|-----------|
+| A01 | Broken Access Control | Users act outside intended permissions (e.g. viewing another user's private records or accessing admin endpoints). |
+| A02 | Security Misconfiguration | Insecure defaults, exposed admin panels, verbose errors, open cloud storage. |
+| A03 | Software Supply Chain Failures | Compromised libraries, malicious package updates, poisoned container images. |
+| A04 | Cryptographic Failures | Weak algorithms (MD5, SHA1), unencrypted traffic, plaintext secrets. |
+| A05 | Injection | Untrusted input executed as code (SQL injection, command injection, XSS). |
+| A06 | Insecure Design | Architecture/business-logic flaws no amount of clean code fixes (e.g. unlimited reservations). |
+| A07 | Authentication Failures | Weak identity verification or session handling; brute force, session hijacking. |
+| A08 | Software or Data Integrity Failures | Trusting code, updates, or serialized data without verifying tampering. |
+| A09 | Security Logging and Alerting Failures | Missing logs or slow alerts let attackers persist undetected. |
+| A10 | Mishandling of Exceptional Conditions | Failing open on errors; crashes or bypassed checks in unexpected states. |
+
+Source: [OWASP Top 10](https://github.com/OWASP/Top10/)
+
+## Usage
+
+```bash
+# Scan a file or directory
+python scanner.py examples/vulnerable.py
+python scanner.py /path/to/your/project
+
+# Only show high severity and above, as JSON (for CI)
+python scanner.py /path/to/your/project --min-severity high --json
+```
+
+Exit code is `1` when findings are reported at or above the minimum severity,
+`0` when clean — so it can gate a CI pipeline.
+
+## What it checks
+
+| Category | Example patterns flagged |
+|----------|--------------------------|
+| A01 | Web routes (flagged for authorization review) |
+| A02 | `DEBUG = True`, wildcard CORS (`*`) |
+| A03 | Unpinned versions in `requirements.txt` |
+| A04 | `hashlib.md5` / `sha1`, hardcoded secrets, `http://` URLs |
+| A05 | SQL string formatting in `execute()`, `shell=True`, `eval()`/`exec()`, `innerHTML` |
+| A06 | Login routes without rate limiting (review prompt) |
+| A07 | Hardcoded `SECRET_KEY`, session cookies without `HttpOnly`/`Secure` |
+| A08 | `pickle.loads`, `yaml.load` (use `yaml.safe_load`) |
+| A09 | Auth exceptions handled without logging |
+| A10 | Bare `except:`, error handlers that return success (fail open) |
+
+## Secure vs. vulnerable examples
+
+`examples/vulnerable.py` and `examples/secure.py` show the same code both ways,
+one weakness at a time — weak hash vs. Argon2, SQL formatting vs. parameterized
+queries, `pickle.loads` vs. `yaml.safe_load`, fail-open vs. fail-closed error
+handling, and more. Try it:
+
+```bash
+python scanner.py examples/vulnerable.py   # expect findings
+python scanner.py examples/secure.py       # expect none
+```
+
+## Prevention cheat sheet
+
+| ID | Developer prevention |
+|----|----------------------|
+| A01 | Deny access by default unless explicitly public. Centralize authorization logic and enforce record-level ownership checks on every request. |
+| A02 | Automate hardened server builds, disable debug mode and unused features in production, run cloud posture scanners in CI/CD. |
+| A03 | Pin lockfile versions, maintain a Software Bill of Materials (SBOM), automate dependency scanning (Dependabot, Snyk). |
+| A04 | Enforce TLS for all data in transit, hash passwords with Argon2, store keys in dedicated secret managers. |
+| A05 | Separate data from commands with parameterized queries, validate input on the backend, encode output. |
+| A06 | Threat-model before writing code, establish secure design patterns, write tests for abuse cases. |
+| A07 | Enforce MFA, rate-limit login attempts, invalidate session tokens immediately on logout. |
+| A08 | Verify digital signatures on updates and artifacts, secure CI/CD pipelines, avoid deserializing untrusted data. |
+| A09 | Log all authentication, access-control, and validation failures to a centralized, tamper-resistant system with real-time alerts. |
+| A10 | Design systems to fail closed (deny access on error), catch exceptions gracefully, test edge cases like oversized payloads. |
+
+## Tools and resources
+
+- **OWASP Top 10** — https://owasp.org/www-project-top-ten/ (full documentation)
+- **OWASP Cheat Sheet Series** — https://cheatsheetseries.owasp.org/ (secure implementation patterns)
+- **ZAP by Checkmarx** — https://www.zaproxy.org/ (free dynamic scanner; point it at a running app)
+- **OWASP Juice Shop** — https://owasp.org/www-project-juice-shop/ (intentionally vulnerable app to practice on)
+- **Dependabot / Snyk / pip-audit** — automated dependency scanning for A03
+- **Bandit** — https://bandit.readthedocs.io/ (Python-specific static analysis; a good next step beyond this scanner)
+- **Semgrep** — https://semgrep.dev/ (pattern-based static analysis with community rules)
+
+## License
+
+MIT — see `LICENSE`.
