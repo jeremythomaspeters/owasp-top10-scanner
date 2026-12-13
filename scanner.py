@@ -283,15 +283,16 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps([f.to_dict() for f in findings], indent=2))
     else:
         if not findings:
-            print("No findings. (Heuristics only — a clean scan is not proof of security.)")
+            print("Summary: No findings. (Heuristics only — a clean scan is not proof of security.)")
         for f in findings:
             print(f"[{f.severity.upper()}] {f.category} — {f.title}")
             print(f"  {f.file}:{f.line}: {f.snippet}")
             print(f"  Fix: {f.recommendation}\n")
-        by_category: dict[str, int] = {}
-        for f in findings:
-            by_category[f.category] = by_category.get(f.category, 0) + 1
-        print("Summary:", ", ".join(f"{c}: {n}" for c, n in sorted(by_category.items())))
+        if findings:
+            by_category: dict[str, int] = {}
+            for f in findings:
+                by_category[f.category] = by_category.get(f.category, 0) + 1
+            print("Summary:", ", ".join(f"{c}: {n}" for c, n in sorted(by_category.items())))
 
     return 1 if findings else 0
 
