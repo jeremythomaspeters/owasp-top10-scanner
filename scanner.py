@@ -182,6 +182,7 @@ CHECKS = [
 CODE_EXTENSIONS = {".py", ".js", ".ts", ".jsx", ".tsx"}
 HTML_EXTENSIONS = {".html", ".htm"}
 CSS_EXTENSIONS = {".css"}
+PHP_EXTENSIONS = {".php"}
 REQUIREMENTS_NAMES = {"requirements.txt", "requirements-dev.txt"}
 
 # CSS-only checks: same tuple shape as CHECKS, run only on .css.
@@ -252,6 +253,69 @@ HTML_CHECKS = [
     ),
 ]
 
+# PHP-only checks: same tuple shape as CHECKS, run only on .php.
+# The generic checks also run on PHP files (hardcoded secrets, plain HTTP,
+# eval), so those are not duplicated here.
+PHP_CHECKS = [
+    # A05 — Injection
+    (
+        "A05", "SQL query built with an interpolated variable",
+        "high", re.compile(r"(mysqli_query|mysql_query)\s*\([^,]+,[^)]*\$\w+|->query\s*\([^)]*\$\w+"),
+        "Use prepared statements with bound parameters (PDO or mysqli "
+        "prepare/bind). Building SQL with variables lets an attacker inject "
+        "their own SQL.",
+    ),
+    (
+        "A05", "Unescaped user input echoed to page (reflected XSS)",
+        "high", re.compile(r"\b(echo|print)\b[^;]*\$_(GET|POST|REQUEST|COOKIE)"),
+        "Escape output with htmlspecialchars($input, ENT_QUOTES, 'UTF-8') "
+        "before echoing it. Raw user input in the page is a reflected XSS "
+        "vector.",
+    ),
+    (
+        "A05", "Shell command execution",
+        "high", re.compile(r"\b(system|shell_exec|passthru|popen|proc_open|create_function)\s*\("),
+        "Never pass user input to shell functions. If a command must run, "
+        "validate against an allow-list and use escapeshellarg() on every "
+        "argument.",
+    ),
+    # A01 — Broken Access Control
+    (
+        "A01", "File inclusion with user input (LFI / RFI)",
+        "high", re.compile(r"\b(include|include_once|require|require_once)\s*\(?\s*\$_(GET|POST|REQUEST|COOKIE)"),
+        "Never include a file named by user input. Map input to an allow-list "
+        "of known files instead.",
+    ),
+    (
+        "A01", "extract() on user input overwrites variables",
+        "medium", re.compile(r"\bextract\s*\(\s*\$_(GET|POST|REQUEST|COOKIE)"),
+        "extract() lets request data overwrite your variables, including "
+        "security flags. Read named keys out of $_GET/$_POST explicitly.",
+    ),
+    (
+        "A01", "Open redirect via user input",
+        "medium", re.compile(r"header\s*\([^)]*Location[^)]*\$_(GET|POST|REQUEST)"),
+        "Validate redirect targets against an allow-list of local paths. "
+        "An attacker-controlled Location header turns your site into a "
+        "phishing redirect.",
+    ),
+    # A08 — Software or Data Integrity Failures
+    (
+        "A08", "Unserializing user input (PHP object injection)",
+        "high", re.compile(r"\bunserialize\s*\(\s*\$_(GET|POST|REQUEST|COOKIE)"),
+        "Never unserialize() user input — it can instantiate arbitrary "
+        "classes. Use json_decode() instead.",
+    ),
+    # A04 — Cryptographic Failures
+    (
+        "A04", "Weak hash algorithm (MD5 / SHA1)",
+        "high", re.compile(r"\b(md5|sha1)\s*\("),
+        "MD5 and SHA1 are broken for security use. Hash passwords with "
+        "password_hash() (Argon2 or bcrypt), and use hash('sha256', ...) "
+        "for integrity checks.",
+    ),
+]
+
 
 def scan_file(path: Path) -> list[Finding]:
     findings: list[Finding] = []
@@ -263,6 +327,7 @@ def scan_file(path: Path) -> list[Finding]:
     is_requirements = path.name in REQUIREMENTS_NAMES
     is_html = path.suffix in HTML_EXTENSIONS
     is_css = path.suffix in CSS_EXTENSIONS
+    is_php = path.suffix in PHP_EXTENSIONS
 
     for category, title, severity, pattern, recommendation in CHECKS:
         if is_requirements and category != "A03":
@@ -363,6 +428,27 @@ def scan_file(path: Path) -> list[Finding]:
                         recommendation=recommendation,
                     )
                 )
+    if is_php:
+        for category, title, severity, pattern, recommendation in PHP_CHECKS:
+            for lineno, line in enumerate(lines, start=1):
+                if not pattern.search(line):
+                    continue
+                if (
+                    title.startswith("Unescaped user input")
+                    and ("htmlspecialchars" in line or "htmlentities" in line)
+                ):
+                    continue  # output is escaped — the secure pattern
+                findings.append(
+                    Finding(
+                        category=category,
+                        title=title,
+                        severity=severity,
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=recommendation,
+                    )
+                )
     return findings
 
 
@@ -391,7 +477,7 @@ def scan_path(root: Path, include_tests: bool = False) -> list[Finding]:
             continue
         if not include_tests and is_test_file(path):
             continue
-        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS | CSS_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
+        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS | CSS_EXTENSIONS | PHP_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
             findings.extend(scan_file(path))
     return findings
 

@@ -1,7 +1,7 @@
 # OWASP Top 10 Scanner
 
 A small, dependency-free static scanner that checks Python, JavaScript/TypeScript,
-HTML, and CSS code against the **OWASP Top 10 (2025)** — the ten most critical security risks to
+HTML, CSS, and PHP code against the **OWASP Top 10 (2025)** — the ten most critical security risks to
 web applications, ordered by prevalence and impact.
 
 This is a learning tool and a first line of defence, not a replacement for a real
@@ -32,6 +32,7 @@ Source: [OWASP Top 10](https://github.com/OWASP/Top10/)
 python scanner.py examples/vulnerable.py
 python scanner.py examples/vulnerable.html
 python scanner.py examples/vulnerable.css
+python scanner.py examples/vulnerable.php
 python scanner.py /path/to/your/project
 
 # Only show high severity and above, as JSON (for CI)
@@ -51,14 +52,14 @@ for the same reason: their fixtures are deliberately fake.
 
 | Category | Example patterns flagged |
 |----------|--------------------------|
-| A01 | Web routes (flagged for authorization review), forms without a CSRF token |
+| A01 | Web routes (flagged for authorization review), forms without a CSRF token, PHP `include($_GET[...])`, `extract($_POST)`, open redirects |
 | A02 | `DEBUG = True`, wildcard CORS (`*`) |
 | A03 | Unpinned versions in `requirements.txt` |
-| A04 | `hashlib.md5` / `sha1`, hardcoded secrets, `http://` URLs (including mixed content in HTML and CSS; `w3.org` namespace identifiers are skipped) |
-| A05 | SQL string formatting in `execute()`, `shell=True`, `eval()`/`exec()` (not `RegExp.exec()`), `innerHTML`, inline event handlers, `javascript:` URLs, unsandboxed `<iframe>`, `target="_blank"` without `rel="noopener"`, CSS value-attribute selectors (exfiltration), `expression()` / `behavior:` in CSS |
+| A04 | `hashlib.md5` / `sha1`, PHP `md5()` / `sha1()`, hardcoded secrets, `http://` URLs (including mixed content in HTML and CSS; `w3.org` namespace identifiers are skipped) |
+| A05 | SQL string formatting in `execute()`, `shell=True`, `eval()`/`exec()` (not `RegExp.exec()`), `innerHTML`, inline event handlers, `javascript:` URLs, unsandboxed `<iframe>`, `target="_blank"` without `rel="noopener"`, CSS value-attribute selectors (exfiltration), `expression()` / `behavior:` in CSS, PHP `echo $_GET` (XSS), PHP `system()` / `shell_exec()`, PHP SQL with interpolated variables |
 | A06 | Login routes without rate limiting (review prompt) |
 | A07 | Hardcoded `SECRET_KEY`, session cookies without `HttpOnly`/`Secure`, password inputs with autocomplete on |
-| A08 | `pickle.loads`, `yaml.load` (use `yaml.safe_load`) |
+| A08 | `pickle.loads`, `yaml.load` (use `yaml.safe_load`), PHP `unserialize($_POST[...])` |
 | A09 | Auth exceptions handled without logging |
 | A10 | Bare `except:`, error handlers that return success (fail open) |
 
