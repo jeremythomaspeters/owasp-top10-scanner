@@ -76,6 +76,15 @@ python scanner.py examples/vulnerable.py   # expect findings
 python scanner.py examples/secure.py       # expect none
 ```
 
+## Sample scans of real projects
+
+Triaged scans of real codebases, with what was found and what it actually
+meant — the scanner's job is to narrow a large project down to the lines
+worth a human reading:
+
+- [`examples/excalidraw-scan-2026-12-13.md`](examples/excalidraw-scan-2026-12-13.md) — 12 findings, 0 confirmed vulnerabilities
+- [`examples/devvit-scan-2026-12-13.md`](examples/devvit-scan-2026-12-13.md) — 5 findings, 0 confirmed vulnerabilities
+
 ## Prevention cheat sheet
 
 | ID | Developer prevention |
