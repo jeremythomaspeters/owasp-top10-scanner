@@ -54,8 +54,8 @@ for the same reason: their fixtures are deliberately fake.
 | A01 | Web routes (flagged for authorization review), forms without a CSRF token |
 | A02 | `DEBUG = True`, wildcard CORS (`*`) |
 | A03 | Unpinned versions in `requirements.txt` |
-| A04 | `hashlib.md5` / `sha1`, hardcoded secrets, `http://` URLs (including mixed content in HTML and CSS) |
-| A05 | SQL string formatting in `execute()`, `shell=True`, `eval()`/`exec()`, `innerHTML`, inline event handlers, `javascript:` URLs, unsandboxed `<iframe>`, `target="_blank"` without `rel="noopener"`, CSS value-attribute selectors (exfiltration), `expression()` / `behavior:` in CSS |
+| A04 | `hashlib.md5` / `sha1`, hardcoded secrets, `http://` URLs (including mixed content in HTML and CSS; `w3.org` namespace identifiers are skipped) |
+| A05 | SQL string formatting in `execute()`, `shell=True`, `eval()`/`exec()` (not `RegExp.exec()`), `innerHTML`, inline event handlers, `javascript:` URLs, unsandboxed `<iframe>`, `target="_blank"` without `rel="noopener"`, CSS value-attribute selectors (exfiltration), `expression()` / `behavior:` in CSS |
 | A06 | Login routes without rate limiting (review prompt) |
 | A07 | Hardcoded `SECRET_KEY`, session cookies without `HttpOnly`/`Secure`, password inputs with autocomplete on |
 | A08 | `pickle.loads`, `yaml.load` (use `yaml.safe_load`) |

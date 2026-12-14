@@ -94,9 +94,11 @@ CHECKS = [
     ),
     (
         "A04", "Plain HTTP URL in code",
-        "medium", re.compile(r"['\"]http://[^'\"]+['\"]"),
+        "medium", re.compile(r"['\"]http://(?!www\.w3\.org/)[^'\"]+['\"]"),
         "Use HTTPS for all traffic. Plain HTTP exposes data and credentials to "
-        "anyone on the network path.",
+        "anyone on the network path. (w3.org namespace identifiers like "
+        "xmlns=\"http://www.w3.org/2000/svg\" are skipped — they are names, "
+        "not addresses, and are never fetched.)",
     ),
     # A05 — Injection
     (
@@ -113,9 +115,10 @@ CHECKS = [
     ),
     (
         "A05", "Dynamic code execution (eval / exec)",
-        "high", re.compile(r"\beval\s*\(|\bexec\s*\("),
+        "high", re.compile(r"(?<!\.)\beval\s*\(|(?<!\.)\bexec\s*\("),
         "Never eval() or exec() untrusted input. It runs arbitrary code with "
-        "the application's full privileges.",
+        "the application's full privileges. (RegExp.exec() and other .exec() "
+        "methods are skipped — they run a pattern match, not code.)",
     ),
     (
         "A05", "Raw HTML injection (innerHTML / dangerouslySetInnerHTML)",
