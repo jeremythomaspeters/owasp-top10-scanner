@@ -1,8 +1,7 @@
 <?php
-// A05 — Prepared statement with a bound parameter, not string building
-$stmt = $conn->prepare("SELECT * FROM users WHERE id = ?");
-$stmt->bind_param("i", $_GET['id']);
-$stmt->execute();
+// A05 — Prepared statement with placeholders, values bound separately
+$stmt = $pdo->prepare("SELECT * FROM users WHERE id = ?");
+$stmt->execute([$id]);
 
 // A05 — Output escaped before echoing
 echo htmlspecialchars($_GET['name'], ENT_QUOTES, 'UTF-8');

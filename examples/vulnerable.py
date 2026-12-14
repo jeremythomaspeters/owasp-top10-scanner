@@ -23,6 +23,22 @@ def get_user(username):
     query = f"SELECT * FROM users WHERE username = '{username}'"
     return conn.execute(query).fetchall()  # A05: SQL injection
 
+# SQL built by concatenation.
+def get_user_by_id(user_id):
+    conn = sqlite3.connect("app.db")
+    return conn.execute("SELECT * FROM users WHERE id = " + user_id).fetchall()  # A05: SQL injection
+
+# Django .raw() with % formatting.
+def get_user_raw(username):
+    from django.contrib.auth.models import User
+    return User.objects.raw("SELECT * FROM auth_user WHERE username = '%s'" % username)  # A05: SQL injection
+
+# SQLAlchemy text() built by concatenation.
+def get_user_text(user_id):
+    from sqlalchemy import text
+    stmt = text("SELECT * FROM users WHERE id = " + str(user_id))
+    return session.execute(stmt)  # A05: SQL injection
+
 # Shell command with shell=True and user input.
 def ping(host):
     subprocess.run(f"ping -c 1 {host}", shell=True)  # A05: command injection

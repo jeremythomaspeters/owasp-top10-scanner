@@ -103,9 +103,45 @@ CHECKS = [
     # A05 — Injection
     (
         "A05", "Possible SQL injection via string formatting",
-        "high", re.compile(r"execute\s*\(\s*f['\"]|execute\s*\(.*%.*%|execute\s*\(.*\.format\(|f['\"]\s*(SELECT|INSERT|UPDATE|DELETE|DROP)\b"),
+        "high", re.compile(
+            r"(?:execute|executemany|executescript)\s*\(\s*f['\"]"
+            r"|(?:execute|executemany|executescript)\s*\([^)]*['\"]\s*%"
+            r"|(?:execute|executemany|executescript)\s*\(.*\.format\("
+            r"|(?:execute|executemany|executescript)\s*\([^)]*\+\s*(?!['\"])\w"
+            r"|f['\"]\s*(SELECT|INSERT|UPDATE|DELETE|DROP)\b"
+        ),
         "Use parameterized queries / prepared statements. Never build SQL by "
         "concatenating or formatting user input into the query string.",
+    ),
+    (
+        "A05", "Raw SQL built with formatting (Django .raw / .extra)",
+        "high", re.compile(
+            r"\.(?:raw|extra)\s*\(\s*f['\"]"
+            r"|\.(?:raw|extra)\s*\([^)]*['\"]\s*%"
+            r"|\.(?:raw|extra)\s*\(.*\.format\("
+            r"|\.(?:raw|extra)\s*\([^)]*\+\s*(?!['\"])\w"
+        ),
+        "Use parameterized raw queries: pass values as %s placeholders with a "
+        "params list, never formatted into the SQL string.",
+    ),
+    (
+        "A05", "SQLAlchemy text() built with formatting",
+        "high", re.compile(
+            r"\btext\s*\(\s*f['\"]"
+            r"|\btext\s*\([^)]*['\"]\s*%"
+            r"|\btext\s*\(.*\.format\("
+            r"|\btext\s*\([^)]*\+\s*(?!['\"])\w"
+        ),
+        "Use :name placeholders in text() and pass values as a params dict to "
+        "session.execute(). Formatting values into the SQL defeats the "
+        "parameterization.",
+    ),
+    (
+        "A05", "SQL query built with a template literal",
+        "high", re.compile(r"\b(?:query|raw|execute)\s*\(\s*`[^`]*\$\{"),
+        "Use parameterized queries with placeholders ($1, ?) and a values "
+        "array. Interpolating values into a template literal makes the query "
+        "injectable.",
     ),
     (
         "A05", "Shell command execution with shell=True",
@@ -265,6 +301,13 @@ PHP_CHECKS = [
         "Use prepared statements with bound parameters (PDO or mysqli "
         "prepare/bind). Building SQL with variables lets an attacker inject "
         "their own SQL.",
+    ),
+    (
+        "A05", "Prepared statement built with an interpolated variable",
+        "high", re.compile(r"->prepare\s*\([^)]*\$\w+"),
+        "Prepare the query with ? or :name placeholders and bind values with "
+        "bindParam() or execute([...]). Interpolating into prepare() defeats "
+        "the point of preparing it.",
     ),
     (
         "A05", "Unescaped user input echoed to page (reflected XSS)",

@@ -24,6 +24,20 @@ def get_user(username):
         "SELECT * FROM users WHERE username = ?", (username,)
     ).fetchall()
 
+# Parameterized in every form: concatenation, Django, SQLAlchemy.
+def get_user_by_id(user_id):
+    conn = sqlite3.connect("app.db")
+    return conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchall()
+
+def get_user_raw(username):
+    from django.contrib.auth.models import User
+    return User.objects.raw("SELECT * FROM auth_user WHERE username = %s", [username])
+
+def get_user_text(user_id):
+    from sqlalchemy import text
+    stmt = text("SELECT * FROM users WHERE id = :id")
+    return session.execute(stmt, {"id": user_id})
+
 # No shell: arguments passed as a list.
 def ping(host):
     subprocess.run(["ping", "-c", "1", host], shell=False)

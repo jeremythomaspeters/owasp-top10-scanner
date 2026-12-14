@@ -3,6 +3,9 @@
 $id = $_GET['id'];
 $result = mysqli_query($conn, "SELECT * FROM users WHERE id = $id");
 
+// A05 — Prepared statement with a variable interpolated in (defeats the point)
+$stmt = $pdo->prepare("SELECT * FROM users WHERE id = $id");
+
 // A05 — Reflected XSS: raw user input echoed to the page
 echo $_GET['name'];
 

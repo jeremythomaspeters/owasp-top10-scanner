@@ -30,6 +30,7 @@ Source: [OWASP Top 10](https://github.com/OWASP/Top10/)
 ```bash
 # Scan a file or directory
 python scanner.py examples/vulnerable.py
+python scanner.py examples/vulnerable.js
 python scanner.py examples/vulnerable.html
 python scanner.py examples/vulnerable.css
 python scanner.py examples/vulnerable.php
@@ -57,7 +58,7 @@ file directly always scans it, even if it is a test file.
 | A02 | `DEBUG = True`, wildcard CORS (`*`) |
 | A03 | Unpinned versions in `requirements.txt` |
 | A04 | `hashlib.md5` / `sha1`, PHP `md5()` / `sha1()`, hardcoded secrets, `http://` URLs (including mixed content in HTML and CSS; `w3.org` namespace identifiers are skipped) |
-| A05 | SQL string formatting in `execute()`, `shell=True`, `eval()`/`exec()` (not `RegExp.exec()` or `exec()` method definitions), `innerHTML`, inline event handlers, `javascript:` URLs, unsandboxed `<iframe>`, `target="_blank"` without `rel="noopener"`, CSS value-attribute selectors (exfiltration), `expression()` / `behavior:` in CSS, PHP `echo $_GET` (XSS), PHP `system()` / `shell_exec()`, PHP SQL with interpolated variables |
+| A05 | SQL injection: string formatting/concatenation in `execute()`/`executemany()`, Django `.raw()`/`.extra()`, SQLAlchemy `text()`, JS template literals in `query()`/`raw()`, PHP `mysqli_query()`/`->query()`/`->prepare()` with interpolated variables; `shell=True`, `eval()`/`exec()` (not `RegExp.exec()` or `exec()` method definitions), `innerHTML`, inline event handlers, `javascript:` URLs, unsandboxed `<iframe>`, `target="_blank"` without `rel="noopener"`, CSS value-attribute selectors (exfiltration), `expression()` / `behavior:` in CSS, PHP `echo $_GET` (XSS), PHP `system()` / `shell_exec()` |
 | A06 | Login routes without rate limiting (review prompt) |
 | A07 | Hardcoded `SECRET_KEY`, session cookies without `HttpOnly`/`Secure`, password inputs with autocomplete on |
 | A08 | `pickle.loads`, `yaml.load` (use `yaml.safe_load`), PHP `unserialize($_POST[...])` |
