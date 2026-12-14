@@ -115,7 +115,7 @@ CHECKS = [
     ),
     (
         "A05", "Dynamic code execution (eval / exec)",
-        "high", re.compile(r"(?<!\.)\beval\s*\(|(?<!\.)\bexec\s*\([^)]*\)(?!\s*[:{])"),
+        "high", re.compile(r"(?<!\.)\beval\s*\(|(?<!\.)\bexec\s*\("),
         "Never eval() or exec() untrusted input. It runs arbitrary code with "
         "the application's full privileges. (RegExp.exec() and other .exec() "
         "methods are skipped, as are exec() method definitions — they run a "
@@ -349,6 +349,16 @@ def scan_file(path: Path) -> list[Finding]:
                     r"login_required|require_auth|authorize|check_permission|"
                     r"current_user\.is_admin|abort\(403\)",
                     window,
+                ):
+                    continue
+            if category == "A05" and title.startswith("Dynamic code execution"):
+                # Skip exec() method definitions, e.g. `async exec(): ...` in
+                # a Redis client. A definition sits at the start of the line
+                # (after optional modifiers) and is followed by a return
+                # type or a body — a call never is.
+                if "eval(" not in line and re.search(
+                    r"^\s*(async\s+|public\s+|private\s+|protected\s+|static\s+|override\s+)*exec\s*\([^)]*\)\s*[:{]",
+                    line,
                 ):
                     continue
             findings.append(
