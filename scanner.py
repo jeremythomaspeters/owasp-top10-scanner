@@ -115,10 +115,11 @@ CHECKS = [
     ),
     (
         "A05", "Dynamic code execution (eval / exec)",
-        "high", re.compile(r"(?<!\.)\beval\s*\(|(?<!\.)\bexec\s*\("),
+        "high", re.compile(r"(?<!\.)\beval\s*\(|(?<!\.)\bexec\s*\([^)]*\)(?!\s*[:{])"),
         "Never eval() or exec() untrusted input. It runs arbitrary code with "
         "the application's full privileges. (RegExp.exec() and other .exec() "
-        "methods are skipped — they run a pattern match, not code.)",
+        "methods are skipped, as are exec() method definitions — they run a "
+        "pattern match or declare a method, not code.)",
     ),
     (
         "A05", "Raw HTML injection (innerHTML / dangerouslySetInnerHTML)",
@@ -464,7 +465,12 @@ def is_test_file(path: Path) -> bool:
     if any(part in {"tests", "test", "__tests__"} for part in path.parts):
         return True
     stem = path.stem
-    return stem.startswith("test_") or stem.endswith("_test") or stem.endswith(".test")
+    return (
+        stem.startswith("test_")
+        or stem.endswith("_test")
+        or stem.endswith(".test")
+        or stem.endswith(".spec")
+    )
 
 
 def scan_path(root: Path, include_tests: bool = False) -> list[Finding]:

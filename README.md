@@ -45,8 +45,9 @@ python scanner.py /path/to/your/project --include-tests
 
 Exit code is `1` when findings are reported at or above the minimum severity,
 `0` when clean — so it can gate a CI pipeline. Test files (`tests/`,
-`test_*.py`, `*_test.js`, `conftest.py`, and friends) are skipped by default
-for the same reason: their fixtures are deliberately fake.
+`test_*.py`, `*_test.js`, `*.spec.ts`, `conftest.py`, and friends) are skipped by default
+for the same reason: their fixtures are deliberately fake. Scanning a single
+file directly always scans it, even if it is a test file.
 
 ## What it checks
 
@@ -56,7 +57,7 @@ for the same reason: their fixtures are deliberately fake.
 | A02 | `DEBUG = True`, wildcard CORS (`*`) |
 | A03 | Unpinned versions in `requirements.txt` |
 | A04 | `hashlib.md5` / `sha1`, PHP `md5()` / `sha1()`, hardcoded secrets, `http://` URLs (including mixed content in HTML and CSS; `w3.org` namespace identifiers are skipped) |
-| A05 | SQL string formatting in `execute()`, `shell=True`, `eval()`/`exec()` (not `RegExp.exec()`), `innerHTML`, inline event handlers, `javascript:` URLs, unsandboxed `<iframe>`, `target="_blank"` without `rel="noopener"`, CSS value-attribute selectors (exfiltration), `expression()` / `behavior:` in CSS, PHP `echo $_GET` (XSS), PHP `system()` / `shell_exec()`, PHP SQL with interpolated variables |
+| A05 | SQL string formatting in `execute()`, `shell=True`, `eval()`/`exec()` (not `RegExp.exec()` or `exec()` method definitions), `innerHTML`, inline event handlers, `javascript:` URLs, unsandboxed `<iframe>`, `target="_blank"` without `rel="noopener"`, CSS value-attribute selectors (exfiltration), `expression()` / `behavior:` in CSS, PHP `echo $_GET` (XSS), PHP `system()` / `shell_exec()`, PHP SQL with interpolated variables |
 | A06 | Login routes without rate limiting (review prompt) |
 | A07 | Hardcoded `SECRET_KEY`, session cookies without `HttpOnly`/`Secure`, password inputs with autocomplete on |
 | A08 | `pickle.loads`, `yaml.load` (use `yaml.safe_load`), PHP `unserialize($_POST[...])` |
