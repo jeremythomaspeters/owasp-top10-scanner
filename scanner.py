@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """owasp-top10-scanner: a lightweight static scanner for the OWASP Top 10 (2025).
 
-Scans Python and JavaScript/TypeScript source files for common patterns
-mapped to the OWASP Top 10 2025 categories (A01-A10). Every finding is a
+Scans Python, JavaScript/TypeScript, HTML, CSS, PHP, and JSON files for
+common patterns mapped to the OWASP Top 10 2025 categories (A01-A10). Every finding is a
 heuristic, not proof of a vulnerability: confirm each one by reading the
 surrounding code before reporting or fixing it.
 
@@ -216,10 +216,13 @@ CHECKS = [
 # File types the scanner reads. Requirements files get the A03 check only.
 # HTML files get the generic checks plus HTML_CHECKS below.
 # CSS files get the generic checks plus CSS_CHECKS below.
+# JSON files get JSON_CHECKS only (the generic checks would double-report
+# their secrets).
 CODE_EXTENSIONS = {".py", ".js", ".ts", ".jsx", ".tsx"}
 HTML_EXTENSIONS = {".html", ".htm"}
 CSS_EXTENSIONS = {".css"}
 PHP_EXTENSIONS = {".php"}
+JSON_EXTENSIONS = {".json"}
 REQUIREMENTS_NAMES = {"requirements.txt", "requirements-dev.txt"}
 
 # CSS-only checks: same tuple shape as CHECKS, run only on .css.
@@ -360,6 +363,35 @@ PHP_CHECKS = [
     ),
 ]
 
+# JSON-only checks: same tuple shape as CHECKS, run only on .json.
+# The plain-HTTP check is repeated here because JSON files skip the
+# generic CHECKS (they would double-report secrets).
+JSON_CHECKS = [
+    # A04 — Cryptographic Failures
+    (
+        "A04", "Hardcoded secret in JSON",
+        "high", re.compile(r'"(?:password|passwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|private[_-]?key|client[_-]?secret)"\s*:\s*"([^"]{4,})"'),
+        "Never commit secrets. Move them to environment variables or a secret "
+        "manager, and rotate any secret that was ever committed.",
+    ),
+    (
+        "A04", "Bearer token in JSON",
+        "high", re.compile(r"Bearer\s+([A-Za-z0-9\-_\.]{10,})"),
+        "Bearer tokens are credentials. Move them to environment variables or "
+        "a secret manager, and rotate any token that was ever committed.",
+    ),
+    (
+        "A04", "Plain HTTP URL in JSON",
+        "medium", re.compile(r"http://[^\s\"']+"),
+        "Use HTTPS for all URLs. Plain HTTP exposes data and credentials to "
+        "anyone on the network path.",
+    ),
+]
+
+# Values that are placeholders, not real secrets — skipped by the JSON loop.
+JSON_PLACEHOLDER_VALUES = {"", "test", "testing", "password", "secret", "1234", "12345", "abc123"}
+JSON_PLACEHOLDER_MARKERS = ("your_", "example", "changeme", "change_me", "placeholder", "xxx", "dummy", "sample", "<", "todo")
+
 
 def scan_file(path: Path) -> list[Finding]:
     findings: list[Finding] = []
@@ -372,8 +404,11 @@ def scan_file(path: Path) -> list[Finding]:
     is_html = path.suffix in HTML_EXTENSIONS
     is_css = path.suffix in CSS_EXTENSIONS
     is_php = path.suffix in PHP_EXTENSIONS
+    is_json = path.suffix in JSON_EXTENSIONS
 
-    for category, title, severity, pattern, recommendation in CHECKS:
+    # JSON files get JSON_CHECKS only — the generic checks would
+    # double-report their secrets.
+    for category, title, severity, pattern, recommendation in (CHECKS if not is_json else []):
         if is_requirements and category != "A03":
             continue
         if not is_requirements and category == "A03":
@@ -503,6 +538,34 @@ def scan_file(path: Path) -> list[Finding]:
                         recommendation=recommendation,
                     )
                 )
+    if is_json:
+        for category, title, severity, pattern, recommendation in JSON_CHECKS:
+            for lineno, line in enumerate(lines, start=1):
+                m = pattern.search(line)
+                if not m:
+                    continue
+                if title.startswith("Hardcoded secret") or title.startswith("Bearer token"):
+                    # Placeholder values (YOUR_API_KEY, "test", ...) are
+                    # documentation, not secrets.
+                    value = m.group(1).lower()
+                    if value in JSON_PLACEHOLDER_VALUES or any(
+                        marker in value for marker in JSON_PLACEHOLDER_MARKERS
+                    ):
+                        continue
+                if title.startswith("Plain HTTP"):
+                    if any(h in line for h in ("localhost", "127.0.0.1", "w3.org")):
+                        continue
+                findings.append(
+                    Finding(
+                        category=category,
+                        title=title,
+                        severity=severity,
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=recommendation,
+                    )
+                )
     return findings
 
 
@@ -536,7 +599,7 @@ def scan_path(root: Path, include_tests: bool = False) -> list[Finding]:
             continue
         if not include_tests and is_test_file(path):
             continue
-        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS | CSS_EXTENSIONS | PHP_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
+        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS | CSS_EXTENSIONS | PHP_EXTENSIONS | JSON_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
             findings.extend(scan_file(path))
     return findings
 

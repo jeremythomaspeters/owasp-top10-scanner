@@ -1,0 +1,9 @@
+{
+  "api_key": "sk-live-9f2c8a1b4e6d7f0a",
+  "password": "hunter2-secret",
+  "database": {
+    "host": "http://db.example.com",
+    "token": "Bearer abcdefghij1234567890"
+  },
+  "service_url": "http://api.example.com/data"
+}

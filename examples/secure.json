@@ -1,0 +1,5 @@
+{
+  "api_key": "YOUR_API_KEY_HERE",
+  "service_url": "https://api.example.com/data",
+  "callback_url": "http://localhost:3000/callback"
+}
