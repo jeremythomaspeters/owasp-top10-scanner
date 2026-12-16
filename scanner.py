@@ -555,6 +555,11 @@ def scan_file(path: Path) -> list[Finding]:
                 if title.startswith("Plain HTTP"):
                     if any(h in line for h in ("localhost", "127.0.0.1", "w3.org")):
                         continue
+                    # Documentation text (README content stored as data)
+                    # is not fetched by the application — links inside it
+                    # are not live HTTP requests.
+                    if re.search(r'"(readme|description|documentation|long_description)"\s*:', line):
+                        continue
                 findings.append(
                     Finding(
                         category=category,
