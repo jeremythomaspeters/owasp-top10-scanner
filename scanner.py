@@ -218,11 +218,15 @@ CHECKS = [
 # CSS files get the generic checks plus CSS_CHECKS below.
 # JSON files get JSON_CHECKS only (the generic checks would double-report
 # their secrets).
+# YAML workflow files (.github/workflows/*.yml) and action definitions
+# (action.yml) get YAML_CHECKS only — the generic checks are code patterns
+# and would misfire on YAML.
 CODE_EXTENSIONS = {".py", ".js", ".ts", ".jsx", ".tsx"}
 HTML_EXTENSIONS = {".html", ".htm"}
 CSS_EXTENSIONS = {".css"}
 PHP_EXTENSIONS = {".php"}
 JSON_EXTENSIONS = {".json"}
+YAML_EXTENSIONS = {".yml", ".yaml"}
 REQUIREMENTS_NAMES = {"requirements.txt", "requirements-dev.txt"}
 
 # CSS-only checks: same tuple shape as CHECKS, run only on .css.
@@ -388,6 +392,30 @@ JSON_CHECKS = [
     ),
 ]
 
+# YAML-only checks: same tuple shape as CHECKS, run only on workflow files
+# (.github/workflows/*.yml) and action definitions (action.yml). The
+# pull_request_target check runs on workflows only — actions have no
+# triggers. A `# zizmor: ignore[dangerous-triggers]` comment marks a
+# trigger as reviewed.
+YAML_CHECKS = [
+    # A08 — Software or Data Integrity Failures
+    (
+        "A08", "Dangerous pull_request_target trigger",
+        "high", re.compile(r"(^\s*on\s*:.*\bpull_request_target\b|^\s*['\"]?pull_request_target['\"]?\s*:)"),
+        "pull_request_target runs with write access and repo secrets, and "
+        "checks out the PR's code by default — a malicious PR can steal "
+        "secrets or push code. Prefer pull_request, or if you must use it, "
+        "never check out the PR head and pin every action by SHA.",
+    ),
+    (
+        "A08", "Unpinned GitHub Action",
+        "medium", re.compile(r"""uses:\s*['"]?[\w.-]+/[\w.-]+(?:/[^@\s'"]*)?@(?![0-9a-f]{40}(?:[\s'"#]|$))"""),
+        "Pin actions to a full commit SHA, e.g. uses: actions/checkout@"
+        "11bd71901bbe5b1630ceea73d27597364c9af683. A tag or branch can be "
+        "moved to different code; a SHA cannot.",
+    ),
+]
+
 # Values that are placeholders, not real secrets — skipped by the JSON loop.
 JSON_PLACEHOLDER_VALUES = {"", "test", "testing", "password", "secret", "1234", "12345", "abc123"}
 JSON_PLACEHOLDER_MARKERS = ("your_", "example", "changeme", "change_me", "placeholder", "xxx", "dummy", "sample", "<", "todo")
@@ -405,10 +433,16 @@ def scan_file(path: Path) -> list[Finding]:
     is_css = path.suffix in CSS_EXTENSIONS
     is_php = path.suffix in PHP_EXTENSIONS
     is_json = path.suffix in JSON_EXTENSIONS
+    is_yaml = path.suffix in YAML_EXTENSIONS
+    is_workflow = any(
+        a == ".github" and b == "workflows"
+        for a, b in zip(path.parts, path.parts[1:])
+    )
+    is_action = path.name in ("action.yml", "action.yaml")
 
     # JSON files get JSON_CHECKS only — the generic checks would
     # double-report their secrets.
-    for category, title, severity, pattern, recommendation in (CHECKS if not is_json else []):
+    for category, title, severity, pattern, recommendation in (CHECKS if not (is_json or is_yaml) else []):
         if is_requirements and category != "A03":
             continue
         if not is_requirements and category == "A03":
@@ -571,6 +605,34 @@ def scan_file(path: Path) -> list[Finding]:
                         recommendation=recommendation,
                     )
                 )
+    if is_yaml and (is_workflow or is_action):
+        # A `# zizmor: ignore[dangerous-triggers]` comment marks a
+        # pull_request_target trigger as reviewed — the same signal the
+        # security-inventory script records.
+        reviewed = bool(re.search(
+            r"#.*zizmor:\s*ignore\[[^\]]*\bdangerous-triggers\b", text
+        ))
+        for category, title, severity, pattern, recommendation in YAML_CHECKS:
+            if title.startswith("Dangerous pull_request_target") and not is_workflow:
+                continue  # actions have no triggers
+            for lineno, line in enumerate(lines, start=1):
+                if line.strip().startswith("#"):
+                    continue  # comments are documentation, not config
+                if not pattern.search(line):
+                    continue
+                if title.startswith("Dangerous pull_request_target") and reviewed:
+                    continue  # reviewed and marked safe
+                findings.append(
+                    Finding(
+                        category=category,
+                        title=title,
+                        severity=severity,
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=recommendation,
+                    )
+                )
     return findings
 
 
@@ -604,7 +666,7 @@ def scan_path(root: Path, include_tests: bool = False) -> list[Finding]:
             continue
         if not include_tests and is_test_file(path):
             continue
-        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS | CSS_EXTENSIONS | PHP_EXTENSIONS | JSON_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
+        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS | CSS_EXTENSIONS | PHP_EXTENSIONS | JSON_EXTENSIONS | YAML_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
             findings.extend(scan_file(path))
     return findings
 
