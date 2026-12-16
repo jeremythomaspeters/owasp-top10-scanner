@@ -13,3 +13,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: pytest
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: test
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: pypa/gh-action-pypi-publish@76f0ff37b0b8b5b3b0a6d2c7d2e0b0e0a0e0a0e0
+      - run: npm publish --provenance

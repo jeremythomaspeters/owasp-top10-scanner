@@ -18,6 +18,7 @@ import argparse
 import json
 import re
 import sys
+from datetime import date
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -221,12 +222,14 @@ CHECKS = [
 # YAML workflow files (.github/workflows/*.yml) and action definitions
 # (action.yml) get YAML_CHECKS only — the generic checks are code patterns
 # and would misfire on YAML.
+# TOML files get TOML_CHECKS only, for the same reason.
 CODE_EXTENSIONS = {".py", ".js", ".ts", ".jsx", ".tsx"}
 HTML_EXTENSIONS = {".html", ".htm"}
 CSS_EXTENSIONS = {".css"}
 PHP_EXTENSIONS = {".php"}
 JSON_EXTENSIONS = {".json"}
 YAML_EXTENSIONS = {".yml", ".yaml"}
+TOML_EXTENSIONS = {".toml"}
 REQUIREMENTS_NAMES = {"requirements.txt", "requirements-dev.txt"}
 
 # CSS-only checks: same tuple shape as CHECKS, run only on .css.
@@ -401,7 +404,7 @@ YAML_CHECKS = [
     # A08 — Software or Data Integrity Failures
     (
         "A08", "Dangerous pull_request_target trigger",
-        "high", re.compile(r"(^\s*on\s*:.*\bpull_request_target\b|^\s*['\"]?pull_request_target['\"]?\s*:)"),
+        "high", re.compile(r"(^\s*on\s*:.*\bpull_request_target\b|^\s*['\"]?pull_request_target['\"]?\s*:|^\s*-\s*['\"]?pull_request_target['\"]?\b)"),
         "pull_request_target runs with write access and repo secrets, and "
         "checks out the PR's code by default — a malicious PR can steal "
         "secrets or push code. Prefer pull_request, or if you must use it, "
@@ -414,7 +417,96 @@ YAML_CHECKS = [
         "11bd71901bbe5b1630ceea73d27597364c9af683. A tag or branch can be "
         "moved to different code; a SHA cannot.",
     ),
+    (
+        "A08", "PyPI publish uses a long-lived API token",
+        "medium", re.compile(r"(password\s*:\s*['\"]?\$\{\{\s*secrets\.[A-Za-z0-9_]*PYPI[A-Za-z0-9_]*|(?:twine\s+upload|uv\s+publish)\b[^\n]*\$\{\{\s*secrets\.\w+)"),
+        "Publish with trusted publishing (OIDC) instead: pypa/gh-action-pypi-publish "
+        "needs no password when the workflow has id-token: write permission, and it "
+        "attests the release by default. A stored API token can be stolen and reused.",
+    ),
+    (
+        "A08", "npm publish uses a long-lived token",
+        "medium", re.compile(r"(?:NODE_AUTH_TOKEN|NPM_TOKEN)\s*:\s*['\"]?\$\{\{\s*secrets\.(?:NPM_TOKEN|NODE_AUTH_TOKEN)[A-Za-z0-9_]*"),
+        "Publish with npm trusted publishing (OIDC) instead: it mints a short-lived "
+        "token in CI and adds provenance. A stored NPM_TOKEN can be stolen and reused.",
+    ),
 ]
+
+# Python versions and the day CPython stops shipping security fixes for
+# them (from peps.python.org — the same table the security-inventory's
+# supported-Python topic uses). A package that still allows one of these
+# installs on a runtime with no security fixes.
+PYTHON_END_OF_LIFE = {
+    "3.8": "2024-10-07",
+    "3.9": "2025-10-31",
+    "3.10": "2026-10-01",
+    "3.11": "2027-10-01",
+    "3.12": "2028-10-01",
+    "3.13": "2029-10-01",
+    "3.14": "2030-10-01",
+}
+
+
+def oldest_allowed_python(specifier: str) -> str | None:
+    """The oldest Python minor (e.g. "3.9") a requires-python specifier
+    allows, or None if it cannot be read. Only the common operators are
+    understood (>=, >, <=, <, ==, !=, ~=); anything else returns None
+    rather than guessing.
+    """
+    clauses = [c.strip() for c in specifier.split(",") if c.strip()]
+    if not clauses:
+        return None
+    parsed = []
+    for clause in clauses:
+        match = re.match(r"(>=|<=|==|!=|~=|>|<|===?)\s*(\d+(?:\.\d+)*)(\.\*)?$", clause)
+        if not match:
+            return None
+        op, version, star = match.groups()
+        try:
+            numbers = tuple(int(p) for p in version.split("."))
+        except ValueError:
+            return None
+        parsed.append((op, numbers, bool(star)))
+    for minor in range(8, 17):
+        for patch in range(50):
+            candidate = (3, minor, patch)
+            if all(_specifier_clause_allows(op, numbers, star, candidate) for op, numbers, star in parsed):
+                return f"3.{minor}"
+    return None
+
+
+def _specifier_clause_allows(op: str, version: tuple[int, ...], star: bool, candidate: tuple[int, int, int]) -> bool:
+    """Whether one requires-python clause (e.g. ">=3.9", "==3.9.*", "~=3.11")
+    allows a concrete (major, minor, patch) version. PEP 440 rules, for the
+    operators oldest_allowed_python understands.
+    """
+    def pad(numbers: tuple[int, ...], length: int) -> tuple[int, ...]:
+        return numbers + (0,) * (length - len(numbers))
+
+    if star:
+        # "3.9.*": prefix match on the version's components.
+        if op == "==":
+            return candidate[: len(version)] == version
+        if op == "!=":
+            return candidate[: len(version)] != version
+        return False
+    if op == "~=":
+        # "~=3.9" means ">=3.9, ==3.*"; "~=3.9.2" means ">=3.9.2, ==3.9.*".
+        return pad(candidate, 3) >= pad(version, 3) and candidate[: len(version) - 1] == version[:-1]
+    if op in ("==", "==="):
+        return pad(candidate, 3) == pad(version, 3)
+    if op == "!=":
+        return pad(candidate, 3) != pad(version, 3)
+    if op == ">=":
+        return pad(candidate, 3) >= pad(version, 3)
+    if op == ">":
+        return pad(candidate, 3) > pad(version, 3)
+    if op == "<=":
+        return pad(candidate, 3) <= pad(version, 3)
+    if op == "<":
+        return pad(candidate, 3) < pad(version, 3)
+    return False
+
 
 # Values that are placeholders, not real secrets — skipped by the JSON loop.
 JSON_PLACEHOLDER_VALUES = {"", "test", "testing", "password", "secret", "1234", "12345", "abc123"}
@@ -433,6 +525,7 @@ def scan_file(path: Path) -> list[Finding]:
     is_css = path.suffix in CSS_EXTENSIONS
     is_php = path.suffix in PHP_EXTENSIONS
     is_json = path.suffix in JSON_EXTENSIONS
+    is_toml = path.suffix in TOML_EXTENSIONS
     is_yaml = path.suffix in YAML_EXTENSIONS
     is_workflow = any(
         a == ".github" and b == "workflows"
@@ -442,7 +535,7 @@ def scan_file(path: Path) -> list[Finding]:
 
     # JSON files get JSON_CHECKS only — the generic checks would
     # double-report their secrets.
-    for category, title, severity, pattern, recommendation in (CHECKS if not (is_json or is_yaml) else []):
+    for category, title, severity, pattern, recommendation in (CHECKS if not (is_json or is_yaml or is_toml) else []):
         if is_requirements and category != "A03":
             continue
         if not is_requirements and category == "A03":
@@ -633,6 +726,64 @@ def scan_file(path: Path) -> list[Finding]:
                         recommendation=recommendation,
                     )
                 )
+        # A02 — the workflow tests a Python that no longer gets security
+        # fixes. The value pattern below is the security-inventory's
+        # (BSD 3-Clause): it reads python-version as a scalar, a bracket
+        # list, or a block list under the key.
+        seen_eol: set[str] = set()
+        for value in re.finditer(
+            r"""^[ \t-]*["']?python(?:[-_]version)?["']?:[ \t]*(\[[^\]]*\]|[^\n#]*(?:\n[ \t]*-[ \t]*["']?3\.[^\n]*)*)""",
+            text, flags=re.M | re.I,
+        ):
+            for minor in sorted({int(m) for m in re.findall(r"(?<![\w.-])3\.(\d+)", value.group(1))}):
+                version = f"3.{minor}"
+                if version in seen_eol:
+                    continue
+                seen_eol.add(version)
+                if PYTHON_END_OF_LIFE.get(version, "9999") > date.today().isoformat():
+                    continue
+                lineno = text.count("\n", 0, value.start()) + 1
+                findings.append(
+                    Finding(
+                        category="A02",
+                        title="Workflow tests end-of-life Python",
+                        severity="low",
+                        file=str(path),
+                        line=lineno,
+                        snippet=lines[lineno - 1].strip()[:160],
+                        recommendation=(
+                            f"Drop Python {version} from the test matrix: it has had no security "
+                            f"fixes since {PYTHON_END_OF_LIFE[version]}. Test the versions the "
+                            f"project still supports instead."
+                        ),
+                    )
+                )
+    if is_toml:
+        # A02 — requires-python allows a Python that no longer gets security
+        # fixes. Only an explicit specifier is flagged: a missing
+        # requires-python means "any Python", which is a packaging choice,
+        # not a version the project chose.
+        match = re.search(r"""(?m)^\s*requires-python\s*=\s*["']([^"']+)["']""", text)
+        if match:
+            oldest = oldest_allowed_python(match.group(1))
+            if oldest and PYTHON_END_OF_LIFE.get(oldest, "9999") <= date.today().isoformat():
+                lineno = text.count("\n", 0, match.start()) + 1
+                findings.append(
+                    Finding(
+                        category="A02",
+                        title="Requires-Python allows end-of-life Python",
+                        severity="low",
+                        file=str(path),
+                        line=lineno,
+                        snippet=lines[lineno - 1].strip()[:160],
+                        recommendation=(
+                            "Raise requires-python to a version that still gets security fixes. "
+                            f"Python {oldest} has had no security fixes since "
+                            f"{PYTHON_END_OF_LIFE[oldest]} — neither the runtime nor the old "
+                            f"releases of dependencies that dropped it."
+                        ),
+                    )
+                )
     return findings
 
 
@@ -666,7 +817,7 @@ def scan_path(root: Path, include_tests: bool = False) -> list[Finding]:
             continue
         if not include_tests and is_test_file(path):
             continue
-        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS | CSS_EXTENSIONS | PHP_EXTENSIONS | JSON_EXTENSIONS | YAML_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
+        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS | CSS_EXTENSIONS | PHP_EXTENSIONS | JSON_EXTENSIONS | YAML_EXTENSIONS | TOML_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
             findings.extend(scan_file(path))
     return findings
 
