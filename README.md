@@ -104,6 +104,7 @@ worth a human reading:
 - [`examples/devvit-scan-2026-12-13.md`](examples/devvit-scan-2026-12-13.md) — 5 findings, 0 confirmed vulnerabilities
 - [`examples/mastodon-scan-2026-12-20.md`](examples/mastodon-scan-2026-12-20.md) — 19 findings, 0 confirmed vulnerabilities
 - [`examples/mastodon-backend-scan-2026-12-20.md`](examples/mastodon-backend-scan-2026-12-20.md) — Ruby backend, 106 findings, 0 confirmed vulnerabilities
+- [`examples/spannercg-scan-2026-12-20.md`](examples/spannercg-scan-2026-12-20.md) — 37 findings, 0 confirmed vulnerabilities
 
 ## Prevention cheat sheet
 
