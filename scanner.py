@@ -223,6 +223,7 @@ CHECKS = [
 # (action.yml) get YAML_CHECKS only — the generic checks are code patterns
 # and would misfire on YAML.
 # TOML files get TOML_CHECKS only, for the same reason.
+# Ruby files get the generic checks plus RUBY_CHECKS below.
 CODE_EXTENSIONS = {".py", ".js", ".ts", ".jsx", ".tsx"}
 HTML_EXTENSIONS = {".html", ".htm"}
 CSS_EXTENSIONS = {".css"}
@@ -230,6 +231,7 @@ PHP_EXTENSIONS = {".php"}
 JSON_EXTENSIONS = {".json"}
 YAML_EXTENSIONS = {".yml", ".yaml"}
 TOML_EXTENSIONS = {".toml"}
+RUBY_EXTENSIONS = {".rb", ".rake"}
 REQUIREMENTS_NAMES = {"requirements.txt", "requirements-dev.txt"}
 
 # CSS-only checks: same tuple shape as CHECKS, run only on .css.
@@ -508,6 +510,101 @@ def _specifier_clause_allows(op: str, version: tuple[int, ...], star: bool, cand
     return False
 
 
+# Ruby-only checks: same tuple shape as CHECKS, run only on .rb / .rake.
+# The generic CHECKS also run on Ruby files (eval(), hardcoded secrets,
+# plain http:// URLs), so these cover only what the generic patterns miss:
+# ActiveRecord interpolation, Ruby shell/eval forms, Rails helpers, and
+# Ruby's own crypto/serialization APIs.
+RUBY_CHECKS = [
+    # A05 — Injection
+    (
+        "A05", "SQL query built with string interpolation",
+        "high", re.compile(r"\b(?:where|order|find_by_sql|select|group|having|joins|from|pluck|delete_all|update_all|execute)\s*\(\s*\"[^\"]*#\{"),
+        "Use parameterized queries: where(\"name = ?\", name) or named "
+        "placeholders (where(\"name = :name\", name: name)). Interpolating "
+        "into the SQL string makes the query injectable.",
+    ),
+    (
+        "A05", "Shell command built with string interpolation",
+        "high", re.compile(r"`[^`]*#\{|%x[\[\{\(][^\]\}\)]*#\{|\b(?:system|exec|spawn)\s*\(\s*\"[^\"]*#\{"),
+        "Never build a shell command from interpolated input. Pass arguments "
+        "as a list (system(\"ls\", dir)) or validate against an allow-list "
+        "first — a backtick, %x, system, exec, or spawn call with #{...} in "
+        "it runs whatever the input contains.",
+    ),
+    (
+        "A05", "Dynamic code evaluation with interpolation",
+        "high", re.compile(r"\b(?:instance_eval|class_eval|module_eval)\s*\(?\s*\"[^\"]*#\{"),
+        "Never eval() untrusted input — instance_eval / class_eval / "
+        "module_eval run arbitrary code with the application's full "
+        "privileges. (Plain eval() is already flagged by the generic check.)",
+    ),
+    (
+        "A05", "Unescaped output marked as safe HTML",
+        "medium", re.compile(r"\.html_safe\b|\braw\s*\("),
+        "html_safe and raw() turn off Rails' escaping. Only use them on "
+        "strings the application built itself — never on user input, or it "
+        "is a stored XSS vector. Prefer the default escaped output.",
+    ),
+    (
+        "A05", "Method invoked by name from user input (send)",
+        "high", re.compile(r"(?:\.(?:send|public_send)|(?<!\.)\bsend)\s*\(\s*(?:params|request\.)"),
+        "Calling send() with a user-controlled method name lets an attacker "
+        "invoke any method on the object. Map the input to an allow-list of "
+        "method names instead.",
+    ),
+    # A04 — Cryptographic Failures
+    (
+        "A04", "Weak hash algorithm (Digest::MD5 / Digest::SHA1)",
+        "high", re.compile(r"\bDigest::(?:MD5|SHA1)\b"),
+        "MD5 and SHA1 are broken for security use. Hash passwords with "
+        "bcrypt (has_secure_password), and use Digest::SHA256 or better for "
+        "integrity checks.",
+    ),
+    (
+        "A04", "Block cipher in ECB mode",
+        "medium", re.compile(r"Cipher[^)]*\bECB\b", re.IGNORECASE),
+        "ECB mode leaks patterns in the plaintext — identical blocks encrypt "
+        "identically. Use CBC or GCM with a random IV instead.",
+    ),
+    # A08 — Software or Data Integrity Failures
+    (
+        "A08", "Unsafe deserialization (YAML.load / Marshal.load)",
+        "high", re.compile(r"\bYAML\.load\s*\(|\bMarshal\.(?:load|restore)\s*\("),
+        "Never deserialize untrusted data with YAML.load or Marshal.load — "
+        "they can instantiate arbitrary classes. Use YAML.safe_load (with "
+        "permitted_classes) or JSON instead.",
+    ),
+    # A01 — Broken Access Control
+    (
+        "A01", "CSRF protection skipped",
+        "high", re.compile(r"skip_before_action\s*:verify_authenticity_token|\bskip_forgery_protection\b"),
+        "Skipping verify_authenticity_token leaves the controller open to "
+        "cross-site request forgery. If an endpoint genuinely cannot use "
+        "tokens (e.g. an API), protect it another way — do not leave it open.",
+    ),
+    (
+        "A01", "Authentication skipped for controller actions",
+        "high", re.compile(r"skip_before_action\s*:authenticate_\w+!"),
+        "Skipping authentication makes the action public. Only skip it for "
+        "actions that are genuinely public, and keep the skip list as small "
+        "as possible.",
+    ),
+    # A02 — Security Misconfiguration
+    (
+        "A02", "SSL not enforced (force_ssl = false)",
+        "medium", re.compile(r"\bforce_ssl\s*=\s*false\b"),
+        "Set config.force_ssl = true in production so cookies and "
+        "credentials are never sent over plain HTTP.",
+    ),
+    (
+        "A02", "Host authorization disabled (hosts.clear)",
+        "medium", re.compile(r"\.hosts\.clear\b"),
+        "config.hosts.clear turns off Rails' DNS-rebinding protection. "
+        "List the hosts the app should answer for instead.",
+    ),
+]
+
 # Values that are placeholders, not real secrets — skipped by the JSON loop.
 JSON_PLACEHOLDER_VALUES = {"", "test", "testing", "password", "secret", "1234", "12345", "abc123"}
 JSON_PLACEHOLDER_MARKERS = ("your_", "example", "changeme", "change_me", "placeholder", "xxx", "dummy", "sample", "<", "todo")
@@ -525,6 +622,7 @@ def scan_file(path: Path) -> list[Finding]:
     is_css = path.suffix in CSS_EXTENSIONS
     is_php = path.suffix in PHP_EXTENSIONS
     is_json = path.suffix in JSON_EXTENSIONS
+    is_ruby = path.suffix in RUBY_EXTENSIONS
     is_toml = path.suffix in TOML_EXTENSIONS
     is_yaml = path.suffix in YAML_EXTENSIONS
     is_workflow = any(
@@ -654,6 +752,24 @@ def scan_file(path: Path) -> list[Finding]:
                     and ("htmlspecialchars" in line or "htmlentities" in line)
                 ):
                     continue  # output is escaped — the secure pattern
+                findings.append(
+                    Finding(
+                        category=category,
+                        title=title,
+                        severity=severity,
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=recommendation,
+                    )
+                )
+    if is_ruby:
+        for category, title, severity, pattern, recommendation in RUBY_CHECKS:
+            for lineno, line in enumerate(lines, start=1):
+                if line.strip().startswith("#"):
+                    continue  # comments are documentation, not code
+                if not pattern.search(line):
+                    continue
                 findings.append(
                     Finding(
                         category=category,
@@ -796,12 +912,13 @@ def is_test_file(path: Path) -> bool:
     """
     if path.name == "conftest.py":
         return True
-    if any(part in {"tests", "test", "__tests__"} for part in path.parts):
+    if any(part in {"tests", "test", "__tests__", "spec"} for part in path.parts):
         return True
     stem = path.stem
     return (
         stem.startswith("test_")
         or stem.endswith("_test")
+        or stem.endswith("_spec")
         or stem.endswith(".test")
         or stem.endswith(".spec")
     )
@@ -817,7 +934,7 @@ def scan_path(root: Path, include_tests: bool = False) -> list[Finding]:
             continue
         if not include_tests and is_test_file(path):
             continue
-        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS | CSS_EXTENSIONS | PHP_EXTENSIONS | JSON_EXTENSIONS | YAML_EXTENSIONS | TOML_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
+        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS | CSS_EXTENSIONS | PHP_EXTENSIONS | JSON_EXTENSIONS | YAML_EXTENSIONS | TOML_EXTENSIONS | RUBY_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
             findings.extend(scan_file(path))
     return findings
 

@@ -1,7 +1,7 @@
 # OWASP Top 10 Scanner
 
 A small, dependency-free static scanner that checks Python, JavaScript/TypeScript,
-HTML, CSS, PHP, and JSON code, plus GitHub Actions workflows (YAML) and Python packaging metadata (TOML), against the **OWASP Top 10 (2025)** — the ten most critical security risks to
+HTML, CSS, PHP, JSON, and Ruby code, plus GitHub Actions workflows (YAML) and Python packaging metadata (TOML), against the **OWASP Top 10 (2025)** — the ten most critical security risks to
 web applications, ordered by prevalence and impact.
 
 This is a learning tool and a first line of defence, not a replacement for a real
@@ -35,6 +35,7 @@ python scanner.py examples/vulnerable.html
 python scanner.py examples/vulnerable.css
 python scanner.py examples/vulnerable.php
 python scanner.py examples/vulnerable.json
+python scanner.py examples/vulnerable.rb
 python scanner.py examples/vulnerable.toml
 python scanner.py examples/.github/workflows/vulnerable.yml
 python scanner.py /path/to/your/project
@@ -57,14 +58,14 @@ file directly always scans it, even if it is a test file.
 
 | Category | Example patterns flagged |
 |----------|--------------------------|
-| A01 | Web routes (flagged for authorization review), forms without a CSRF token, PHP `include($_GET[...])`, `extract($_POST)`, open redirects |
-| A02 | `DEBUG = True`, wildcard CORS (`*`), `requires-python` allowing end-of-life Python, workflows testing end-of-life Python |
+| A01 | Web routes (flagged for authorization review), forms without a CSRF token, PHP `include($_GET[...])`, `extract($_POST)`, open redirects, Rails `skip_before_action :verify_authenticity_token` / `:authenticate_user!` |
+| A02 | `DEBUG = True`, wildcard CORS (`*`), `requires-python` allowing end-of-life Python, workflows testing end-of-life Python, Rails `force_ssl = false`, `config.hosts.clear` |
 | A03 | Unpinned versions in `requirements.txt` |
-| A04 | `hashlib.md5` / `sha1`, PHP `md5()` / `sha1()`, hardcoded secrets, `http://` URLs (including mixed content in HTML and CSS; `w3.org` namespace identifiers are skipped), secrets / Bearer tokens / `http://` URLs in JSON (placeholder values like `YOUR_API_KEY` are skipped) |
-| A05 | SQL injection: string formatting/concatenation in `execute()`/`executemany()`, Django `.raw()`/`.extra()`, SQLAlchemy `text()`, JS template literals in `query()`/`raw()`, PHP `mysqli_query()`/`->query()`/`->prepare()` with interpolated variables; `shell=True`, `eval()`/`exec()` (not `RegExp.exec()` or `exec()` method definitions), `innerHTML`, inline event handlers, `javascript:` URLs, unsandboxed `<iframe>`, `target="_blank"` without `rel="noopener"`, CSS value-attribute selectors (exfiltration), `expression()` / `behavior:` in CSS, PHP `echo $_GET` (XSS), PHP `system()` / `shell_exec()` |
+| A04 | `hashlib.md5` / `sha1`, PHP `md5()` / `sha1()`, Ruby `Digest::MD5` / `Digest::SHA1`, ECB ciphers, hardcoded secrets, `http://` URLs (including mixed content in HTML and CSS; `w3.org` namespace identifiers are skipped), secrets / Bearer tokens / `http://` URLs in JSON (placeholder values like `YOUR_API_KEY` are skipped) |
+| A05 | SQL injection: string formatting/concatenation in `execute()`/`executemany()`, Django `.raw()`/`.extra()`, SQLAlchemy `text()`, JS template literals in `query()`/`raw()`, PHP `mysqli_query()`/`->query()`/`->prepare()` with interpolated variables, Ruby interpolation in `where()`/`find_by_sql()`/`execute()` and in backticks/`%x`/`system()`/`exec()`, `instance_eval` with interpolation, `.send(params[...])`; `shell=True`, `eval()`/`exec()` (not `RegExp.exec()` or `exec()` method definitions), `innerHTML`, Ruby `.html_safe` / `raw()`, inline event handlers, `javascript:` URLs, unsandboxed `<iframe>`, `target="_blank"` without `rel="noopener"`, CSS value-attribute selectors (exfiltration), `expression()` / `behavior:` in CSS, PHP `echo $_GET` (XSS), PHP `system()` / `shell_exec()` |
 | A06 | Login routes without rate limiting (review prompt) |
 | A07 | Hardcoded `SECRET_KEY`, session cookies without `HttpOnly`/`Secure`, password inputs with autocomplete on |
-| A08 | `pickle.loads`, `yaml.load` (use `yaml.safe_load`), PHP `unserialize($_POST[...])`, `pull_request_target` triggers, unpinned GitHub Actions (pin to a full commit SHA; a `# zizmor: ignore[dangerous-triggers]` comment marks a trigger as reviewed), PyPI/npm publish with a long-lived token (use trusted publishing) |
+| A08 | `pickle.loads`, `yaml.load` (use `yaml.safe_load`), Ruby `YAML.load` / `Marshal.load`, PHP `unserialize($_POST[...])`, `pull_request_target` triggers, unpinned GitHub Actions (pin to a full commit SHA; a `# zizmor: ignore[dangerous-triggers]` comment marks a trigger as reviewed), PyPI/npm publish with a long-lived token (use trusted publishing) |
 | A09 | Auth exceptions handled without logging |
 | A10 | Bare `except:`, error handlers that return success (fail open) |
 
@@ -78,6 +79,8 @@ handling, and more. Try it:
 ```bash
 python scanner.py examples/vulnerable.py   # expect findings
 python scanner.py examples/secure.py       # expect none
+python scanner.py examples/vulnerable.rb   # expect findings
+python scanner.py examples/secure.rb       # expect none
 python scanner.py examples/.github/workflows/vulnerable.yml   # expect findings
 python scanner.py examples/.github/workflows/secure.yml       # expect none
 python scanner.py examples/vulnerable.toml   # expect findings
