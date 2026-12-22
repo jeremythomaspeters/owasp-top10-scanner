@@ -134,6 +134,30 @@ worth a human reading:
 - **Bandit** — https://bandit.readthedocs.io/ (Python-specific static analysis; a good next step beyond this scanner)
 - **Semgrep** — https://semgrep.dev/ (pattern-based static analysis with community rules)
 
+## Stay safe from scams
+
+Scammers pretend to be banks, government agencies, police, delivery companies, businesses — even family members — to get you to send money or hand over personal information. Their tools keep getting better: spoofed phone numbers, convincing emails and texts, fake websites, and AI-generated voices and videos that look and sound real.
+
+If someone contacts you out of the blue and pressures you to act right now, assume it is a scam until you have verified it yourself.
+
+**Lines scammers use**
+
+- Your account has been compromised.
+- Your money is not safe where it is.
+- Move your money to protect it from fraud.
+- Verify your identity by sharing a security code.
+- Do not tell anyone about this conversation.
+- A family member needs emergency money.
+
+They are all built to create fear and urgency, so you act before you think.
+
+**Before you send money or share information**
+
+- Stop and think.
+- Do not trust caller ID, a text, or an email on its own.
+- Do not click unexpected links or scan QR codes.
+- Never share passwords, one-time passcodes, debit card PINs, or security codes.
+
 ## License
 
 MIT — see `LICENSE`.
