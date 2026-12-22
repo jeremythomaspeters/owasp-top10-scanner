@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """owasp-top10-scanner: a lightweight static scanner for the OWASP Top 10 (2025).
 
-Scans Python, JavaScript/TypeScript, HTML, CSS, PHP, and JSON files for
-common patterns mapped to the OWASP Top 10 2025 categories (A01-A10). Every finding is a
-heuristic, not proof of a vulnerability: confirm each one by reading the
-surrounding code before reporting or fixing it.
+Scans Python, JavaScript/TypeScript, HTML, CSS, PHP, JSON, Ruby, and Go
+files for common patterns mapped to the OWASP Top 10 2025 categories
+(A01-A10). Every finding is a heuristic, not proof of a vulnerability:
+confirm each one by reading the surrounding code before reporting or
+fixing it.
 
 Usage:
     python scanner.py <path> [--json] [--min-severity high]
@@ -224,6 +225,7 @@ CHECKS = [
 # and would misfire on YAML.
 # TOML files get TOML_CHECKS only, for the same reason.
 # Ruby files get the generic checks plus RUBY_CHECKS below.
+# Go files get the generic checks plus GO_CHECKS below.
 CODE_EXTENSIONS = {".py", ".js", ".ts", ".jsx", ".tsx"}
 HTML_EXTENSIONS = {".html", ".htm"}
 CSS_EXTENSIONS = {".css"}
@@ -232,6 +234,7 @@ JSON_EXTENSIONS = {".json"}
 YAML_EXTENSIONS = {".yml", ".yaml"}
 TOML_EXTENSIONS = {".toml"}
 RUBY_EXTENSIONS = {".rb", ".rake"}
+GO_EXTENSIONS = {".go"}
 REQUIREMENTS_NAMES = {"requirements.txt", "requirements-dev.txt"}
 
 # CSS-only checks: same tuple shape as CHECKS, run only on .css.
@@ -605,6 +608,173 @@ RUBY_CHECKS = [
     ),
 ]
 
+# Go-only checks: same tuple shape as CHECKS, run only on .go.
+# The generic CHECKS also run on Go files (hardcoded secrets with = or :,
+# plain http:// URLs, eval()/exec()), so these cover only what the
+# generic patterns miss or what Go spells differently: crypto/md5 and
+# friends are imports, := declarations don't match the generic secret
+# pattern, and Go's http/sql/exec APIs have their own shapes.
+# Two checks are file/window-level and live in scan_file, not here:
+# a session cookie literal without HttpOnly/Secure, and an http.Server
+# literal without ReadTimeout/WriteTimeout.
+GO_CHECKS = [
+    # A02 — Security Misconfiguration
+    (
+        "A02", "TLS verification disabled (InsecureSkipVerify)",
+        "high", re.compile(r"InsecureSkipVerify\s*:\s*true"),
+        "Never set InsecureSkipVerify in production — it disables "
+        "certificate verification and lets anyone on the network "
+        "impersonate the server (MITM). Pin the CA or use the system "
+        "roots instead.",
+    ),
+    (
+        "A02", "Weak TLS version allowed (TLS 1.0/1.1 or SSL 3.0)",
+        "medium", re.compile(r"(?:MinVersion|MaxVersion)\s*:\s*tls\.Version(?:TLS1[01]|SSL30)\b"),
+        "TLS 1.0/1.1 and SSL 3.0 are broken. Require TLS 1.2 or better "
+        "(MinVersion: tls.VersionTLS12).",
+    ),
+    (
+        "A02", "HTTP server without timeouts (ListenAndServe / Serve)",
+        "medium", re.compile(r"\bhttp\.(?:ListenAndServe|Serve)\s*\("),
+        "ListenAndServe and Serve use no timeouts — a slow client can "
+        "hold connections open forever (Slowloris). Use &http.Server{ "
+        "ReadTimeout, WriteTimeout } instead.",
+    ),
+    (
+        "A02", "Wildcard CORS origin",
+        "medium", re.compile(r'Access-Control-Allow-Origin"\s*,\s*"\*"|AllowedOrigins\s*[:\(]\s*\[\]string\s*\{\s*"\*"\s*\}|cors\.AllowAll\s*\(\s*\)'),
+        "Restrict CORS to the exact origins the app needs instead of '*', "
+        "especially when credentials or cookies are involved.",
+    ),
+    (
+        "A02", "Debug/pprof endpoint enabled",
+        "medium", re.compile(r'"net/http/pprof"|"/debug/'),
+        "net/http/pprof exposes runtime internals (goroutines, heap, "
+        "profiles). Do not import it in production builds — gate it "
+        "behind a build tag or a debug-only flag.",
+    ),
+    # A03 — Injection
+    (
+        "A03", "SQL query built with fmt.Sprintf",
+        "high", re.compile(r'\bfmt\.Sprintf\s*\(\s*"(?:SELECT|INSERT|UPDATE|DELETE|DROP|WITH)\b'),
+        "Use parameterized queries (? or $1 placeholders) with db.Query / "
+        "db.Exec args. Formatting values into the SQL string makes it "
+        "injectable.",
+    ),
+    (
+        "A03", "SQL query built with string concatenation",
+        "high", re.compile(r"\.(?:Query|QueryRow|Exec|QueryContext|ExecContext|QueryRowContext)\s*\([^)]*\+"),
+        "Use parameterized queries (? or $1 placeholders) with db.Query / "
+        "db.Exec args. Concatenating values into the SQL string makes it "
+        "injectable.",
+    ),
+    (
+        "A03", "Shell command built with interpolation or shell -c",
+        "high", re.compile(r'\bexec\.Command\s*\([^)]*(?:fmt\.Sprintf|\+)|\bexec\.Command\s*\(\s*"(?:sh|bash|zsh)"\s*,\s*"-c"'),
+        "Never build a command line from input. Pass arguments as separate "
+        "exec.Command args, and never invoke a shell with -c on "
+        "user-influenced input.",
+    ),
+    (
+        "A03", "HTML rendered with text/template",
+        "medium", re.compile(r'"text/template"'),
+        "text/template does not escape HTML — output built with it is an "
+        "XSS vector. Use html/template for anything rendered as HTML, and "
+        "keep text/template for plain-text output only.",
+    ),
+    # A04 — Cryptographic Failures
+    (
+        "A04", "Weak hash or cipher (crypto/md5, sha1, des, rc4)",
+        "high", re.compile(r'"crypto/(?:md5|sha1|des|rc4)"'),
+        "MD5, SHA1, DES, and RC4 are broken for security use. Hash "
+        "passwords with bcrypt or Argon2 (golang.org/x/crypto), use "
+        "SHA-256 or better for integrity checks, and AES-GCM for "
+        "encryption.",
+    ),
+    (
+        "A04", "Insecure random values from math/rand",
+        "high", re.compile(
+            r"(?:\brand\.(?:Intn|IntN|Int|Int31|Int63|Int64N|Uint32|Uint64|Uint64N|Float64|Read|Shuffle|Perm)\s*\([^)]*(?:token|secret|password|passwd|session|nonce|otp|csrf|salt|apikey|api[_-]?key|private[_-]?key)"
+            r"|(?:token|secret|password|passwd|session|nonce|otp|csrf|salt|apikey|api[_-]?key|private[_-]?key).*\brand\.(?:Intn|IntN|Int|Int31|Int63|Int64N|Uint32|Uint64|Uint64N|Float64|Read|Shuffle|Perm)\s*\()",
+            re.IGNORECASE,
+        ),
+        "math/rand is predictable — never use it for tokens, secrets, "
+        "passwords, sessions, or keys. Use crypto/rand instead. (A file "
+        "that imports crypto/rand is skipped: its rand.* calls are the "
+        "secure ones.)",
+    ),
+    (
+        "A04", "JWT signed with alg none",
+        "high", re.compile(r"\bSigningMethodNone\b"),
+        "A token with alg none carries no signature — anyone can forge it. "
+        "Sign with a strong algorithm (HS256 with a long random key, or "
+        "RS256/ES256) and verify the algorithm on parse.",
+    ),
+    (
+        "A04", "JWT HMAC signed with a hardcoded key",
+        "medium", re.compile(r'SignedString\s*\(\s*\[\]byte\s*\(\s*"[^"]+"\s*\)\s*\)'),
+        "A hardcoded signing key in the source means anyone who reads the "
+        "code can forge tokens. Load the key from a secret manager or "
+        "environment variable, and rotate it if it was ever committed.",
+    ),
+    (
+        "A04", "Hardcoded secret or password (Go := / map form)",
+        "critical", re.compile(
+            r"(?:\b\w*(?:password|secret|api[_-]?key|token)\w*\s*:=\s*\"[^\"]{4,}\""
+            r"|\"(?:password|secret|api[_-]?key|token)\"\s*:\s*\"[^\"]{4,}\")",
+            re.IGNORECASE,
+        ),
+        "Never hardcode secrets. Load them from a secret manager or "
+        "environment variables, and rotate any secret that was ever "
+        "committed. (The generic check covers = and : forms; this one "
+        "covers Go's := declarations and map literals.)",
+    ),
+    # A07 — Authentication Failures
+    (
+        "A07", "Weak bcrypt cost (MinCost or cost below 10)",
+        "medium", re.compile(r"\bbcrypt\.MinCost\b|\bGenerateFromPassword\s*\([^,]+,\s*[0-9]\s*[,)]"),
+        "A bcrypt cost below 10 is too cheap to slow offline guessing. "
+        "Use bcrypt.DefaultCost (10) or higher, and never MinCost outside "
+        "tests.",
+    ),
+    # A08 — Software or Data Integrity Failures
+    (
+        "A08", "Unsafe deserialization (gob decoder)",
+        "high", re.compile(r"\bgob\.NewDecoder\s*\("),
+        "Never decode gob from untrusted input — gob can instantiate "
+        "registered types. Use encoding/json (or a signed, versioned "
+        "format) for data you did not create, and verify signatures on "
+        "updates and artifacts.",
+    ),
+    # A09 — Security Logging and Alerting Failures
+    (
+        "A09", "Sensitive value passed to a log call",
+        "low", re.compile(
+            r"\b(?:log|slog)\.(?:Print\w*|Debug\w*|Info\w*|Warn\w*|Error\w*|Fatal\w*|WithField\w*)\s*\((?:[^)]*,\s*\"?\w*(?:password|passwd|secret|api[_-]?key|token|auth|bearer|credit[_-]?card|ssn|private[_-]?key)|\s*\w*(?:password|passwd|secret|api[_-]?key|token|auth|bearer|credit[_-]?card|ssn|private[_-]?key))",
+            re.IGNORECASE,
+        ),
+        "Log lines are often shipped to a central store and kept for "
+        "months. Never log passwords, secrets, tokens, or credentials — "
+        "log that the event happened, not the value.",
+    ),
+    # A10 — Mishandling of Exceptional Conditions (SSRF)
+    (
+        "A10", "Possible SSRF: HTTP request with a non-literal URL",
+        "high", re.compile(r"(?:\bhttp\.(?:Get|Post|Head|PostForm)|\b\w*[Cc]lient\.(?:Get|Post|Head))\s*\(\s*[a-zA-Z_]"),
+        "Validate the URL against an allow-list of hosts and schemes "
+        "before fetching it. A URL built from user input lets an attacker "
+        "reach internal services (metadata endpoints, localhost admin "
+        "pages) — server-side request forgery.",
+    ),
+    (
+        "A10", "Possible SSRF: http.NewRequest with a variable URL",
+        "high", re.compile(r'\bNewRequest\s*\(\s*"[^"]*"\s*,\s*(?:[a-zA-Z_][a-zA-Z0-9_]*|fmt\.Sprintf\s*\()\s*[,)]'),
+        "Validate the URL against an allow-list of hosts and schemes "
+        "before fetching it. A URL built from user input lets an attacker "
+        "reach internal services — server-side request forgery.",
+    ),
+]
+
 # Values that are placeholders, not real secrets — skipped by the JSON loop.
 JSON_PLACEHOLDER_VALUES = {"", "test", "testing", "password", "secret", "1234", "12345", "abc123"}
 JSON_PLACEHOLDER_MARKERS = ("your_", "example", "changeme", "change_me", "placeholder", "xxx", "dummy", "sample", "<", "todo")
@@ -623,6 +793,7 @@ def scan_file(path: Path) -> list[Finding]:
     is_php = path.suffix in PHP_EXTENSIONS
     is_json = path.suffix in JSON_EXTENSIONS
     is_ruby = path.suffix in RUBY_EXTENSIONS
+    is_go = path.suffix in GO_EXTENSIONS
     is_toml = path.suffix in TOML_EXTENSIONS
     is_yaml = path.suffix in YAML_EXTENSIONS
     is_workflow = any(
@@ -641,6 +812,8 @@ def scan_file(path: Path) -> list[Finding]:
         for lineno, line in enumerate(lines, start=1):
             if not is_css and line.strip().startswith("#"):
                 continue  # comments are documentation, not code
+            if is_go and line.strip().startswith("//"):
+                continue  # Go comments are documentation, not code
             if not pattern.search(line):
                 continue
             if category == "A01":
@@ -656,11 +829,12 @@ def scan_file(path: Path) -> list[Finding]:
                     continue
             if category == "A05" and title.startswith("Dynamic code execution"):
                 # Skip exec() method definitions, e.g. `async exec(): ...` in
-                # a Redis client. A definition sits at the start of the line
-                # (after optional modifiers) and is followed by a return
-                # type or a body — a call never is.
+                # a Redis client, or `func (s *Server) exec(...) {` in Go. A
+                # definition sits at the start of the line (after optional
+                # modifiers) and is followed by a return type or a body — a
+                # call never is.
                 if "eval(" not in line and re.search(
-                    r"^\s*(async\s+|public\s+|private\s+|protected\s+|static\s+|override\s+)*exec\s*\([^)]*\)\s*[:{]",
+                    r"^\s*(async\s+|public\s+|private\s+|protected\s+|static\s+|override\s+|func\s+(?:\([^)]*\)\s*)?)*exec\s*\([^)]*\)\s*[:{]",
                     line,
                 ):
                     continue
@@ -779,6 +953,74 @@ def scan_file(path: Path) -> list[Finding]:
                         line=lineno,
                         snippet=line.strip()[:160],
                         recommendation=recommendation,
+                    )
+                )
+    if is_go:
+        # A file that imports crypto/rand uses rand.Read for real
+        # randomness — the math/rand check below must not fire on it.
+        uses_crypto_rand = '"crypto/rand"' in text
+        for category, title, severity, pattern, recommendation in GO_CHECKS:
+            for lineno, line in enumerate(lines, start=1):
+                if line.strip().startswith("//"):
+                    continue  # comments are documentation, not code
+                if not pattern.search(line):
+                    continue
+                if title.startswith("Insecure random values") and uses_crypto_rand:
+                    continue  # rand.* here is crypto/rand, not math/rand
+                findings.append(
+                    Finding(
+                        category=category,
+                        title=title,
+                        severity=severity,
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=recommendation,
+                    )
+                )
+        # A07 — session cookie without HttpOnly/Secure, and A02 —
+        # http.Server without timeouts. Both literals span lines, so each
+        # is checked with a window below its opening line (the same shape
+        # as the A01 route check in the generic loop).
+        for lineno, line in enumerate(lines, start=1):
+            if line.strip().startswith("//"):
+                continue
+            if re.search(r"&?http\.Cookie\s*\{", line):
+                window = "\n".join(lines[lineno - 1:lineno + 5])
+                if "HttpOnly" in window and "Secure" in window:
+                    continue
+                findings.append(
+                    Finding(
+                        category="A07",
+                        title="Session cookie without HttpOnly or Secure flag",
+                        severity="medium",
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=(
+                            "Set HttpOnly and Secure (and SameSite=Lax or "
+                            "Strict) on every session cookie so it cannot be "
+                            "stolen over plain HTTP or read by scripts."
+                        ),
+                    )
+                )
+            if re.search(r"&?http\.Server\s*\{", line):
+                window = "\n".join(lines[lineno - 1:lineno + 15])
+                if "ReadTimeout" in window or "WriteTimeout" in window:
+                    continue
+                findings.append(
+                    Finding(
+                        category="A02",
+                        title="HTTP server without read/write timeouts",
+                        severity="medium",
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=(
+                            "Set ReadTimeout and WriteTimeout (and IdleTimeout) "
+                            "on http.Server — without them a slow client can "
+                            "hold connections open forever (Slowloris)."
+                        ),
                     )
                 )
     if is_json:
@@ -934,7 +1176,7 @@ def scan_path(root: Path, include_tests: bool = False) -> list[Finding]:
             continue
         if not include_tests and is_test_file(path):
             continue
-        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS | CSS_EXTENSIONS | PHP_EXTENSIONS | JSON_EXTENSIONS | YAML_EXTENSIONS | TOML_EXTENSIONS | RUBY_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
+        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS | CSS_EXTENSIONS | PHP_EXTENSIONS | JSON_EXTENSIONS | YAML_EXTENSIONS | TOML_EXTENSIONS | RUBY_EXTENSIONS | GO_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
             findings.extend(scan_file(path))
     return findings
 
