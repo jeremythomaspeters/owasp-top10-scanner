@@ -158,6 +158,16 @@ They are all built to create fear and urgency, so you act before you think.
 - Do not click unexpected links or scan QR codes.
 - Never share passwords, one-time passcodes, debit card PINs, or security codes.
 
+**Holiday scams to watch for**
+
+- **Imposters posing as the Postal Service.** A fake "delivery notification failure" from someone pretending to be USPS or another trusted organization is an imposter trying to steal your personal information — and once they have that, your money is next.
+- **Unsolicited offers.** Most are not worth your time. Delete them, do not answer the phone, or throw them away.
+- **Bogus charities.** Check that a charity is real before donating. Never donate cash; make checks payable to the organization, never to an individual.
+- **Fake stamps.** Stamps offered at a huge discount are most likely counterfeit. Buy stamps at the Post Office or from approved providers, including big-box retailers.
+- **Mail and package thieves.** Do not leave packages unattended. Use USPS services to keep your mail and packages secure.
+
+*Adapted from [Citi's scam alert page](https://www.citi.com/scam-alert) and the U.S. Postal Inspection Service's 2026 holiday scams flyer ([uspis.gov/holiday-scams-2026](https://www.uspis.gov/holiday-scams-2026)).*
+
 ## License
 
 MIT — see `LICENSE`.
