@@ -166,7 +166,13 @@ They are all built to create fear and urgency, so you act before you think.
 - **Fake stamps.** Stamps offered at a huge discount are most likely counterfeit. Buy stamps at the Post Office or from approved providers, including big-box retailers.
 - **Mail and package thieves.** Do not leave packages unattended. Use USPS services to keep your mail and packages secure.
 
-*Adapted from [Citi's scam alert page](https://www.citi.com/scam-alert) and the U.S. Postal Inspection Service's 2026 holiday scams flyer ([uspis.gov/holiday-scams-2026](https://www.uspis.gov/holiday-scams-2026)).*
+**AI deepfakes**
+
+- Deepfakes are voices, images, videos, or even text made by AI that look and sound like a real person. Nearly 5% of fraud attempts in 2024 involved deepfake elements, up from 0.1% in 2022.
+- A video call or voice call is no longer proof of who you are talking to. In one 2024 case, a deepfaked CFO and senior leaders on a video call convinced an employee to make 15 transfers totaling about $25 million.
+- The defense is zero trust: never trust, always verify — through a second channel, not the same call or message.
+
+*Adapted from [Citi's scam alert page](https://www.citi.com/scam-alert), the U.S. Postal Inspection Service's 2026 holiday scams flyer ([uspis.gov/holiday-scams-2026](https://www.uspis.gov/holiday-scams-2026)), and the Citi Institute report AI Deepfakes: When Seeing and Hearing Can't be Trusted (2025).*
 
 ## License
 
