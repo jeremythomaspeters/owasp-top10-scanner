@@ -108,6 +108,7 @@ worth a human reading:
 - [`examples/mastodon-backend-scan-2026-12-20.md`](examples/mastodon-backend-scan-2026-12-20.md) — Ruby backend, 106 findings, 0 confirmed vulnerabilities
 - [`examples/spannercg-scan-2026-12-20.md`](examples/spannercg-scan-2026-12-20.md) — 37 findings, 0 confirmed vulnerabilities
 - [`examples/malwarebytes-mbvpn-linux-scan-2026-12-22.md`](examples/malwarebytes-mbvpn-linux-scan-2026-12-22.md) — Go code, 12 findings (all unpinned first-party actions), 0 confirmed vulnerabilities
+- [`examples/open-source-readiness-scan-2026-12-22.md`](examples/open-source-readiness-scan-2026-12-22.md) — Docs site, 1 finding (false positive), 0 confirmed vulnerabilities
 
 ## Prevention cheat sheet
 
