@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """owasp-top10-scanner: a lightweight static scanner for the OWASP Top 10 (2025).
 
-Scans Python, JavaScript/TypeScript, HTML, CSS, PHP, JSON, Ruby, and Go
-files for common patterns mapped to the OWASP Top 10 2025 categories
+Scans Python, JavaScript/TypeScript, HTML, CSS, PHP, JSON, Ruby, Go, Java,
+and Kotlin files for common patterns mapped to the OWASP Top 10 2025 categories
 (A01-A10). Every finding is a heuristic, not proof of a vulnerability:
 confirm each one by reading the surrounding code before reporting or
 fixing it.
@@ -96,11 +96,12 @@ CHECKS = [
     ),
     (
         "A04", "Plain HTTP URL in code",
-        "medium", re.compile(r"['\"]http://(?!www\.w3\.org/)[^'\"]+['\"]"),
+        "medium", re.compile(r"['\"]http://(?!www\.w3\.org/|apache\.org/xml/features/|xml\.org/sax/features/)[^'\"]+['\"]"),
         "Use HTTPS for all traffic. Plain HTTP exposes data and credentials to "
         "anyone on the network path. (w3.org namespace identifiers like "
-        "xmlns=\"http://www.w3.org/2000/svg\" are skipped — they are names, "
-        "not addresses, and are never fetched.)",
+        "xmlns=\"http://www.w3.org/2000/svg\" and XML parser feature names "
+        "like \"http://apache.org/xml/features/disallow-doctype-decl\" are "
+        "skipped — they are names, not addresses, and are never fetched.)",
     ),
     # A05 — Injection
     (
@@ -235,6 +236,8 @@ YAML_EXTENSIONS = {".yml", ".yaml"}
 TOML_EXTENSIONS = {".toml"}
 RUBY_EXTENSIONS = {".rb", ".rake"}
 GO_EXTENSIONS = {".go"}
+JAVA_EXTENSIONS = {".java"}
+KOTLIN_EXTENSIONS = {".kt", ".kts"}
 REQUIREMENTS_NAMES = {"requirements.txt", "requirements-dev.txt"}
 
 # CSS-only checks: same tuple shape as CHECKS, run only on .css.
@@ -775,6 +778,202 @@ GO_CHECKS = [
     ),
 ]
 
+# Java-only checks: same tuple shape as CHECKS, run on .java and .kt.
+# The generic CHECKS also run on Java/Kotlin files (hardcoded secrets with
+# = or :, plain http:// URLs), so these cover only what the generic
+# patterns miss or what Java/Kotlin spell differently: MessageDigest and
+# Cipher are API calls, not imports; secrets also appear in map literals;
+# and JDBC/JPA, Runtime.exec, and the XML parsers have their own shapes.
+# Three checks are file/window-level and live in scan_file, not here:
+# an XML parser factory without disallow-doctype-decl (XXE), an empty
+# checkServerTrusted (trust-all TrustManager), and a servlet Cookie
+# literal without setHttpOnly/setSecure.
+JAVA_CHECKS = [
+    # A02 — Security Misconfiguration
+    (
+        "A02", "Weak TLS/SSL protocol (SSLv3, TLS 1.0/1.1)",
+        "high", re.compile(r'SSLContext\s*\.\s*getInstance\s*\(\s*"(?:SSL|SSLv3|TLSv1|TLSv1\.0|TLSv1\.1)"\s*\)'),
+        "SSLv3, TLS 1.0, and TLS 1.1 are broken. Require TLS 1.2 or better "
+        "(SSLContext.getInstance(\"TLSv1.3\") or \"TLS\"), and let the runtime "
+        "negotiate the highest version both sides support.",
+    ),
+    (
+        "A02", "Hostname verification disabled",
+        "high", re.compile(r"new\s+NoopHostnameVerifier\s*\(|ALLOW_ALL_HOSTNAME_VERIFIER|setHostnameVerifier\s*\(.*->\s*true"),
+        "Never disable hostname verification — it lets anyone on the network "
+        "impersonate the server (MITM) even with a valid certificate chain. "
+        "Use the default verifier, or pin the expected hostname.",
+    ),
+    # A03 — Injection
+    (
+        "A03", "SQL query built with String.format",
+        "high", re.compile(r'String\s*\.\s*format\s*\(\s*"(?:SELECT|INSERT|UPDATE|DELETE|DROP|WITH)\b', re.IGNORECASE),
+        "Use parameterized queries (PreparedStatement with ? placeholders, or "
+        "a named-parameter template). Formatting values into the SQL string "
+        "makes it injectable.",
+    ),
+    (
+        "A03", "SQL query built with string concatenation (JDBC)",
+        "high", re.compile(r"\b(?:executeQuery|executeUpdate|execute|executeLargeUpdate)\s*\([^)]*(?:\"[^\"]*\"\s*\+|\+\s*\"[^\"]*\")"),
+        "Use PreparedStatement with ? placeholders and setString()/setInt() "
+        "for values. Concatenating values into the SQL string makes the "
+        "query injectable.",
+    ),
+    (
+        "A03", "SQL query built with string concatenation (JPA)",
+        "high", re.compile(r"\b(?:createQuery|createNativeQuery)\s*\([^)]*(?:\"[^\"]*\"\s*\+|\+\s*\"[^\"]*\")"),
+        "Use a typed query with named or positional parameters "
+        "(:name / ?1) and setParameter(). Concatenating values into the "
+        "query string makes it injectable.",
+    ),
+    (
+        "A03", "Shell command built with concatenation or a shell -c",
+        "high", re.compile(
+            r"Runtime\s*\.\s*getRuntime\s*\(\s*\)\s*\.\s*exec\s*\([^)]*(?:\+|String\s*\.\s*format\s*\()"
+            r"|Runtime\s*\.\s*getRuntime\s*\(\s*\)\s*\.\s*exec\s*\([^)]*\"(?:sh|bash|zsh)\"\s*,\s*\"-c\""
+            r"|new\s+ProcessBuilder\s*\([^)]*\+"
+        ),
+        "Never build a command line from input. Pass arguments as separate "
+        "ProcessBuilder args (or exec(String[])), and never invoke a shell "
+        "with -c on user-influenced input.",
+    ),
+    # A04 — Cryptographic Failures
+    (
+        "A04", "Weak hash algorithm (MD5 / SHA-1)",
+        "high", re.compile(
+            r'MessageDigest\s*\.\s*getInstance\s*\(\s*"(?:MD5|SHA-1|SHA1)"\s*\)'
+            r"|DigestUtils\s*\.\s*(?:getMd5Digest|getSha1Digest|md5Hex|sha1Hex)\s*\("
+            r"|Hashing\s*\.\s*(?:md5|sha1)\s*\("
+        ),
+        "MD5 and SHA-1 are broken for security use. Hash passwords with "
+        "bcrypt, Argon2, or PBKDF2, and use SHA-256 or better for integrity "
+        "checks. (Computing an MD5/SHA-1 checksum of file contents for an "
+        "SBOM or an S3 ETag is an integrity use — note it as acceptable by "
+        "design, not a vulnerability.)",
+    ),
+    (
+        "A04", "Weak cipher (DES / RC4 / ECB mode)",
+        "high", re.compile(r'Cipher\s*\.\s*getInstance\s*\(\s*"[^"]*(?:\bDES\b|\bRC4\b|/ECB/)'),
+        "DES and RC4 are broken, and ECB mode leaks patterns in the "
+        "plaintext — identical blocks encrypt identically. Use AES-GCM "
+        "with a random IV instead.",
+    ),
+    (
+        "A04", "Insecure random values (java.util.Random / Math.random)",
+        "high", re.compile(
+            r"(?:\b(?:token|secret|password|passwd|session|nonce|otp|csrf|salt|api[_-]?key|private[_-]?key)[^\n]*\b(?:new\s+(?:java\.util\.)?Random\s*\(|Math\s*\.\s*random\s*\(\)|Random\s*\(\s*\d+\s*\))"
+            r"|\b(?:new\s+(?:java\.util\.)?Random\s*\(|Math\s*\.\s*random\s*\(\)|Random\s*\(\s*\d+\s*\))[^\n]*(?:token|secret|password|passwd|session|nonce|otp|csrf|salt|api[_-]?key|private[_-]?key))",
+            re.IGNORECASE,
+        ),
+        "java.util.Random and Math.random are predictable — never use them "
+        "for tokens, secrets, passwords, sessions, or keys. Use "
+        "java.security.SecureRandom instead. (A seeded Random(42) is "
+        "deterministic by construction, so it is flagged too.)",
+    ),
+    (
+        "A04", "JWT signed with alg none",
+        "high", re.compile(r"Algorithm\s*\.\s*none\s*\(\)|setHeaderParam\s*\(\s*\"alg\"\s*,\s*\"none\"\s*\)"),
+        "A token with alg none carries no signature — anyone can forge it. "
+        "Sign with a strong algorithm (HS256 with a long random key, or "
+        "RS256/ES256) and verify the algorithm on parse.",
+    ),
+    (
+        "A04", "JWT signed with a hardcoded key",
+        "medium", re.compile(r'(?:setSigningKey|signWith|Algorithm\s*\.\s*HMAC(?:256|384|512))\s*\([^)]*"[^"]{4,}"'),
+        "A hardcoded signing key in the source means anyone who reads the "
+        "code can forge tokens. Load the key from a secret manager or "
+        "environment variable, and rotate it if it was ever committed.",
+    ),
+    (
+        "A04", "Hardcoded secret or password (map / put form)",
+        "critical", re.compile(r'"(?:password|secret|api[_-]?key|token)"\s*(?:,|\bto\b)\s*"[^"]{4,}"', re.IGNORECASE),
+        "Never hardcode secrets. Load them from a secret manager or "
+        "environment variables, and rotate any secret that was ever "
+        "committed. (The generic check covers = and : forms; this one "
+        "covers map.put(\"password\", \"...\") and Kotlin's "
+        "mapOf(\"token\" to \"...\").)",
+    ),
+    # A07 — Authentication Failures
+    (
+        "A07", "Weak bcrypt cost (below 10)",
+        "medium", re.compile(r"BCryptPasswordEncoder\s*\(\s*[0-9]\s*\)|BCrypt\s*\.\s*gensalt\s*\(\s*[0-9]\s*\)"),
+        "A bcrypt cost below 10 is too cheap to slow offline guessing. "
+        "Use the default cost (10) or higher — BCryptPasswordEncoder() "
+        "with no argument, or BCrypt.gensalt() with no argument.",
+    ),
+    # A08 — Software or Data Integrity Failures
+    (
+        "A08", "Unsafe deserialization (ObjectInputStream / XMLDecoder / XStream)",
+        "high", re.compile(r"(?:new\s+)?ObjectInputStream\s*\(|(?:new\s+)?XMLDecoder\s*\(|\bfromXML\s*\("),
+        "Never deserialize untrusted data with ObjectInputStream, XMLDecoder, "
+        "or XStream.fromXML — they can instantiate arbitrary classes. Use "
+        "JSON (Jackson/Gson) or a signed, versioned format for data you did "
+        "not create.",
+    ),
+    (
+        "A08", "Unsafe deserialization config (Jackson default typing / SnakeYAML load)",
+        "high", re.compile(r"enableDefaultTyping\s*\(|activateDefaultTyping\s*\(|(?:new\s+)?Yaml\s*\(\s*\)\s*\.\s*load\s*\("),
+        "Jackson default typing lets a JSON payload name any class to "
+        "instantiate, and SnakeYAML's Yaml().load() does the same for YAML. "
+        "Use explicit types (readValue(json, MyClass.class)) or "
+        "Yaml().safeLoad() / a SafeConstructor instead.",
+    ),
+    # A09 — Security Logging and Alerting Failures
+    (
+        "A09", "Sensitive value passed to a log call",
+        "low", re.compile(
+            r"(?:\b(?:log|logger|LOGGER|LOG)\s*\.\s*(?:info|debug|warn|error|trace)\s*\([^)]*(?:[,+]\s*\w*(?:password|passwd|secret|api[_-]?key|token|auth|bearer|credit[_-]?card|ssn|private[_-]?key)\b)"
+            r"|System\s*\.\s*out\s*\.\s*print(?:ln)?\s*\([^)]*\b\w*(?:password|passwd|secret|api[_-]?key|token)\b)",
+            re.IGNORECASE,
+        ),
+        "Log lines are often shipped to a central store and kept for "
+        "months. Never log passwords, secrets, tokens, or credentials — "
+        "log that the event happened, not the value.",
+    ),
+    # A10 — Mishandling of Exceptional Conditions (SSRF)
+    (
+        "A10", "Possible SSRF: URL opened with a non-literal URL",
+        "high", re.compile(r"(?:new\s+)?URL\s*\(\s*[\$a-zA-Z_][\w.$]*\s*\)\s*\.\s*(?:openConnection|openStream|readText)\s*\("),
+        "Validate the URL against an allow-list of hosts and schemes "
+        "before fetching it. A URL built from user input lets an attacker "
+        "reach internal services (metadata endpoints, localhost admin "
+        "pages) — server-side request forgery.",
+    ),
+    (
+        "A10", "Possible SSRF: HTTP client with a non-literal URL",
+        "high", re.compile(
+            r"(?:new\s+Http(?:Get|Post|Put|Delete|Head|Patch)\s*\(\s*[a-zA-Z_$]"
+            r"|(?:restTemplate|RestTemplate)\s*\.\s*(?:getForObject|getForEntity|postForObject|postForEntity|exchange)\s*\(\s*[a-zA-Z_$]"
+            r"|URI\s*\.\s*create\s*\(\s*[a-zA-Z_$])"
+        ),
+        "Validate the URL against an allow-list of hosts and schemes "
+        "before fetching it. A URL built from user input lets an attacker "
+        "reach internal services — server-side request forgery.",
+    ),
+]
+
+# Kotlin-only checks: same tuple shape as CHECKS, run only on .kt / .kts.
+# The JAVA_CHECKS above also run on Kotlin files (the JVM APIs are called
+# identically), so these cover only what Kotlin spells differently:
+# string templates ("...$name" / "...${name}") inside SQL and shell calls.
+KOTLIN_CHECKS = [
+    # A03 — Injection
+    (
+        "A03", "SQL query built with a Kotlin string template",
+        "high", re.compile(r'\b(?:executeQuery|executeUpdate|execute|prepareStatement|createQuery|createNativeQuery|query)\s*\(\s*"[^"]*\$(?:\{)?[a-zA-Z_]'),
+        "Use parameterized queries (PreparedStatement with ? placeholders, "
+        "or a named-parameter template). Interpolating values into the SQL "
+        "string with $name / ${name} makes it injectable.",
+    ),
+    (
+        "A03", "Shell command built with a Kotlin string template",
+        "high", re.compile(r'Runtime\s*\.\s*getRuntime\s*\(\s*\)\s*\.\s*exec\s*\(\s*"[^"]*\$(?:\{)?[a-zA-Z_]|ProcessBuilder\s*\([^)]*"[^"]*\$(?:\{)?[a-zA-Z_]'),
+        "Never build a command line from input. Pass arguments as separate "
+        "ProcessBuilder args, and never interpolate a value into a shell "
+        "command string.",
+    ),
+]
+
 # Values that are placeholders, not real secrets — skipped by the JSON loop.
 JSON_PLACEHOLDER_VALUES = {"", "test", "testing", "password", "secret", "1234", "12345", "abc123"}
 JSON_PLACEHOLDER_MARKERS = ("your_", "example", "changeme", "change_me", "placeholder", "xxx", "dummy", "sample", "<", "todo")
@@ -794,6 +993,8 @@ def scan_file(path: Path) -> list[Finding]:
     is_json = path.suffix in JSON_EXTENSIONS
     is_ruby = path.suffix in RUBY_EXTENSIONS
     is_go = path.suffix in GO_EXTENSIONS
+    is_java = path.suffix in JAVA_EXTENSIONS
+    is_kotlin = path.suffix in KOTLIN_EXTENSIONS
     is_toml = path.suffix in TOML_EXTENSIONS
     is_yaml = path.suffix in YAML_EXTENSIONS
     is_workflow = any(
@@ -814,6 +1015,8 @@ def scan_file(path: Path) -> list[Finding]:
                 continue  # comments are documentation, not code
             if is_go and line.strip().startswith("//"):
                 continue  # Go comments are documentation, not code
+            if (is_java or is_kotlin) and line.strip().startswith("//"):
+                continue  # Java/Kotlin comments are documentation, not code
             if not pattern.search(line):
                 continue
             if category == "A01":
@@ -1023,6 +1226,109 @@ def scan_file(path: Path) -> list[Finding]:
                         ),
                     )
                 )
+    if is_java or is_kotlin:
+        for category, title, severity, pattern, recommendation in JAVA_CHECKS + (KOTLIN_CHECKS if is_kotlin else []):
+            for lineno, line in enumerate(lines, start=1):
+                stripped = line.strip()
+                if stripped.startswith("//") or stripped.startswith("*"):
+                    continue  # comments are documentation, not code
+                if not pattern.search(line):
+                    continue
+                findings.append(
+                    Finding(
+                        category=category,
+                        title=title,
+                        severity=severity,
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=recommendation,
+                    )
+                )
+        # A03 — XML parser factory without disallow-doctype-decl (XXE),
+        # A02 — a TrustManager whose checkServerTrusted body is empty
+        # (trust-all), and A07 — a servlet Cookie without setHttpOnly /
+        # setSecure. Each spans lines, so each is checked with a window
+        # below its opening line (the same shape as the Go cookie/server
+        # checks above).
+        for lineno, line in enumerate(lines, start=1):
+            stripped = line.strip()
+            if stripped.startswith("//") or stripped.startswith("*"):
+                continue
+            if re.search(
+                r"(?:DocumentBuilderFactory|SAXParserFactory|SAXTransformerFactory|TransformerFactory)\s*\.\s*newInstance\s*\(|XMLReaderFactory\s*\.\s*createXMLReader\s*\(",
+                line,
+            ):
+                window = "\n".join(lines[lineno:lineno + 10])
+                if "disallow-doctype-decl" in window or "ACCESS_EXTERNAL_DTD" in window:
+                    continue  # DTDs are disabled — the secure pattern
+                findings.append(
+                    Finding(
+                        category="A03",
+                        title="XML parser without XXE protection (disallow-doctype-decl)",
+                        severity="high",
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=(
+                            "Disable DTDs on the factory before parsing: "
+                            "factory.setFeature(\"http://apache.org/xml/features/"
+                            "disallow-doctype-decl\", true) (and for "
+                            "TransformerFactory, ACCESS_EXTERNAL_DTD to \"\"). "
+                            "Without it, an attacker-supplied document can read "
+                            "local files or exhaust the parser (XXE / billion "
+                            "laughs)."
+                        ),
+                    )
+                )
+            if re.search(r"checkServerTrusted\s*\([^)]*\)\s*(?:throws[^{]*)?\{", line):
+                # The body starts on the next non-blank, non-comment line:
+                # if that line is the closing brace, the TrustManager
+                # accepts every certificate.
+                following = [
+                    l.strip()
+                    for l in lines[lineno:lineno + 3]
+                    if l.strip() and not l.strip().startswith("//")
+                ]
+                if not following or following[0] != "}":
+                    continue
+                findings.append(
+                    Finding(
+                        category="A02",
+                        title="TrustManager accepts all certificates (empty checkServerTrusted)",
+                        severity="high",
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=(
+                            "Never ship an empty checkServerTrusted — it "
+                            "disables certificate verification and lets anyone "
+                            "on the network impersonate the server (MITM). "
+                            "Validate the chain against the system trust store "
+                            "or a pinned CA instead."
+                        ),
+                    )
+                )
+            if re.search(r"(?:new\s+)?\bCookie\s*\(", line):
+                window = "\n".join(lines[lineno - 1:lineno + 8])
+                if "setHttpOnly" in window and "setSecure" in window:
+                    continue
+                findings.append(
+                    Finding(
+                        category="A07",
+                        title="Session cookie without HttpOnly or Secure flag",
+                        severity="medium",
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=(
+                            "Call setHttpOnly(true) and setSecure(true) (and "
+                            "set SameSite=Lax or Strict) on every session "
+                            "cookie so it cannot be stolen over plain HTTP or "
+                            "read by scripts."
+                        ),
+                    )
+                )
     if is_json:
         for category, title, severity, pattern, recommendation in JSON_CHECKS:
             for lineno, line in enumerate(lines, start=1):
@@ -1176,7 +1482,7 @@ def scan_path(root: Path, include_tests: bool = False) -> list[Finding]:
             continue
         if not include_tests and is_test_file(path):
             continue
-        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS | CSS_EXTENSIONS | PHP_EXTENSIONS | JSON_EXTENSIONS | YAML_EXTENSIONS | TOML_EXTENSIONS | RUBY_EXTENSIONS | GO_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
+        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS | CSS_EXTENSIONS | PHP_EXTENSIONS | JSON_EXTENSIONS | YAML_EXTENSIONS | TOML_EXTENSIONS | RUBY_EXTENSIONS | GO_EXTENSIONS | JAVA_EXTENSIONS | KOTLIN_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
             findings.extend(scan_file(path))
     return findings
 

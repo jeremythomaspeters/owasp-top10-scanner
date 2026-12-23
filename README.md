@@ -1,7 +1,7 @@
 # OWASP Top 10 Scanner
 
 A small, dependency-free static scanner that checks Python, JavaScript/TypeScript,
-HTML, CSS, PHP, JSON, Ruby, and Go code, plus GitHub Actions workflows (YAML) and Python packaging metadata (TOML), against the **OWASP Top 10 (2025)** — the ten most critical security risks to
+HTML, CSS, PHP, JSON, Ruby, Go, Java, and Kotlin code, plus GitHub Actions workflows (YAML) and Python packaging metadata (TOML), against the **OWASP Top 10 (2025)** — the ten most critical security risks to
 web applications, ordered by prevalence and impact.
 
 This is a learning tool and a first line of defence, not a replacement for a real
@@ -59,15 +59,15 @@ file directly always scans it, even if it is a test file.
 | Category | Example patterns flagged |
 |----------|--------------------------|
 | A01 | Web routes (flagged for authorization review), forms without a CSRF token, PHP `include($_GET[...])`, `extract($_POST)`, open redirects, Rails `skip_before_action :verify_authenticity_token` / `:authenticate_user!` |
-| A02 | `DEBUG = True`, wildcard CORS (`*`), `requires-python` allowing end-of-life Python, workflows testing end-of-life Python, Rails `force_ssl = false`, `config.hosts.clear`, Go `InsecureSkipVerify: true`, weak TLS versions, `http.ListenAndServe` / `http.Server` without timeouts, Go wildcard CORS, `net/http/pprof` / `/debug/` endpoints |
+| A02 | `DEBUG = True`, wildcard CORS (`*`), `requires-python` allowing end-of-life Python, workflows testing end-of-life Python, Rails `force_ssl = false`, `config.hosts.clear`, Go `InsecureSkipVerify: true`, weak TLS versions, `http.ListenAndServe` / `http.Server` without timeouts, Go wildcard CORS, `net/http/pprof` / `/debug/` endpoints, Java `SSLContext.getInstance("TLSv1")` / `"SSL"`, hostname verification disabled (`new NoopHostnameVerifier()`, `ALLOW_ALL_HOSTNAME_VERIFIER`), a `TrustManager` with an empty `checkServerTrusted` |
 | A03 | Unpinned versions in `requirements.txt` |
-| A04 | `hashlib.md5` / `sha1`, PHP `md5()` / `sha1()`, Ruby `Digest::MD5` / `Digest::SHA1`, Go `crypto/md5` / `sha1` / `des` / `rc4` imports, `math/rand` for token/secret/password values, JWT `SigningMethodNone` or HMAC with a hardcoded key, Go hardcoded secrets in `:=` declarations and map literals, ECB ciphers, hardcoded secrets, `http://` URLs (including mixed content in HTML and CSS; `w3.org` namespace identifiers are skipped), secrets / Bearer tokens / `http://` URLs in JSON (placeholder values like `YOUR_API_KEY` are skipped) |
-| A05 | SQL injection: string formatting/concatenation in `execute()`/`executemany()`, Django `.raw()`/`.extra()`, SQLAlchemy `text()`, JS template literals in `query()`/`raw()`, PHP `mysqli_query()`/`->query()`/`->prepare()` with interpolated variables, Ruby interpolation in `where()`/`find_by_sql()`/`execute()` and in backticks/`%x`/`system()`/`exec()`, Go `fmt.Sprintf` or concatenation into `db.Query()`/`Exec()`, `instance_eval` with interpolation, `.send(params[...])`; `shell=True`, `eval()`/`exec()` (not `RegExp.exec()` or `exec()` method definitions), Go `exec.Command` built with interpolation or `sh -c`, `text/template` for HTML output, `innerHTML`, Ruby `.html_safe` / `raw()`, inline event handlers, `javascript:` URLs, unsandboxed `<iframe>`, `target="_blank"` without `rel="noopener"`, CSS value-attribute selectors (exfiltration), `expression()` / `behavior:` in CSS, PHP `echo $_GET` (XSS), PHP `system()` / `shell_exec()` |
+| A04 | `hashlib.md5` / `sha1`, PHP `md5()` / `sha1()`, Ruby `Digest::MD5` / `Digest::SHA1`, Go `crypto/md5` / `sha1` / `des` / `rc4` imports, `math/rand` for token/secret/password values, JWT `SigningMethodNone` or HMAC with a hardcoded key, Go hardcoded secrets in `:=` declarations and map literals, ECB ciphers, hardcoded secrets, `http://` URLs (including mixed content in HTML and CSS; `w3.org` namespace identifiers and XML parser feature names like `http://apache.org/xml/features/disallow-doctype-decl` are skipped), secrets / Bearer tokens / `http://` URLs in JSON (placeholder values like `YOUR_API_KEY` are skipped), Java `MessageDigest.getInstance("MD5" / "SHA-1")`, Apache Commons Codec `DigestUtils.getMd5Digest` / `getSha1Digest` / `md5Hex` / `sha1Hex`, Guava `Hashing.md5` / `sha1`, `Cipher.getInstance` with DES / RC4 / ECB, `java.util.Random` / `Math.random` / seeded `Random(n)` for token/secret/password values, JWT `Algorithm.none()` or a hardcoded signing key, Java/Kotlin hardcoded secrets in map `put("password", "...")` / `mapOf("token" to "...")` form |
+| A05 | SQL injection: string formatting/concatenation in `execute()`/`executemany()`, Django `.raw()`/`.extra()`, SQLAlchemy `text()`, JS template literals in `query()`/`raw()`, PHP `mysqli_query()`/`->query()`/`->prepare()` with interpolated variables, Ruby interpolation in `where()`/`find_by_sql()`/`execute()` and in backticks/`%x`/`system()`/`exec()`, Go `fmt.Sprintf` or concatenation into `db.Query()`/`Exec()`, `instance_eval` with interpolation, `.send(params[...])`; `shell=True`, `eval()`/`exec()` (not `RegExp.exec()` or `exec()` method definitions), Go `exec.Command` built with interpolation or `sh -c`, `text/template` for HTML output, `innerHTML`, Ruby `.html_safe` / `raw()`, inline event handlers, `javascript:` URLs, unsandboxed `<iframe>`, `target="_blank"` without `rel="noopener"`, CSS value-attribute selectors (exfiltration), `expression()` / `behavior:` in CSS, PHP `echo $_GET` (XSS), PHP `system()` / `shell_exec()`, Java `String.format("SELECT...")`, concatenation into JDBC `executeQuery()`/`executeUpdate()` or JPA `createQuery()`/`createNativeQuery()`, `Runtime.exec` / `ProcessBuilder` built with concatenation or a shell `-c`, Kotlin `$name` / `${name}` templates in SQL or shell commands, XML parsers without `disallow-doctype-decl` (XXE) |
 | A06 | Login routes without rate limiting (review prompt) |
-| A07 | Hardcoded `SECRET_KEY`, session cookies without `HttpOnly`/`Secure`, password inputs with autocomplete on, Go `bcrypt.MinCost` or cost below 10, Go session cookies without `HttpOnly`/`Secure` |
-| A08 | `pickle.loads`, `yaml.load` (use `yaml.safe_load`), Ruby `YAML.load` / `Marshal.load`, Go `gob.NewDecoder` on untrusted input, PHP `unserialize($_POST[...])`, `pull_request_target` triggers, unpinned GitHub Actions (pin to a full commit SHA; a `# zizmor: ignore[dangerous-triggers]` comment marks a trigger as reviewed), PyPI/npm publish with a long-lived token (use trusted publishing) |
-| A09 | Auth exceptions handled without logging, Go passwords/secrets/tokens passed to a `log.*` / `slog.*` call |
-| A10 | Bare `except:`, error handlers that return success (fail open), Go SSRF: `http.Get`/`Post`/`Head` or `client.Get`/`Post`/`Head` with a non-literal URL, `http.NewRequest` with a variable URL |
+| A07 | Hardcoded `SECRET_KEY`, session cookies without `HttpOnly`/`Secure`, password inputs with autocomplete on, Go `bcrypt.MinCost` or cost below 10, Go session cookies without `HttpOnly`/`Secure`, Java `BCryptPasswordEncoder(n)` / `BCrypt.gensalt(n)` with a cost below 10, servlet `Cookie` without `setHttpOnly` / `setSecure` |
+| A08 | `pickle.loads`, `yaml.load` (use `yaml.safe_load`), Ruby `YAML.load` / `Marshal.load`, Go `gob.NewDecoder` on untrusted input, PHP `unserialize($_POST[...])`, `pull_request_target` triggers, unpinned GitHub Actions (pin to a full commit SHA; a `# zizmor: ignore[dangerous-triggers]` comment marks a trigger as reviewed), PyPI/npm publish with a long-lived token (use trusted publishing), Java `ObjectInputStream` / `XMLDecoder` / XStream `fromXML`, Jackson `enableDefaultTyping` / `activateDefaultTyping`, SnakeYAML `Yaml().load()` |
+| A09 | Auth exceptions handled without logging, Go passwords/secrets/tokens passed to a `log.*` / `slog.*` call, Java/Kotlin passwords/secrets/tokens passed to a `log.*` / `logger.*` call or printed with `System.out.println` |
+| A10 | Bare `except:`, error handlers that return success (fail open), Go SSRF: `http.Get`/`Post`/`Head` or `client.Get`/`Post`/`Head` with a non-literal URL, `http.NewRequest` with a variable URL, Java/Kotlin SSRF: `new URL(variable).openConnection()` / `openStream()` / `URL(variable).readText()`, Apache `HttpGet`/`HttpPost`, `RestTemplate`, or `URI.create` with a non-literal URL |
 
 ## Secure vs. vulnerable examples
 
@@ -83,6 +83,10 @@ python scanner.py examples/vulnerable.rb   # expect findings
 python scanner.py examples/secure.rb       # expect none
 python scanner.py examples/vulnerable.go   # expect findings
 python scanner.py examples/secure.go       # expect none
+python scanner.py examples/vulnerable.java   # expect findings
+python scanner.py examples/secure.java       # expect none
+python scanner.py examples/vulnerable.kt   # expect findings
+python scanner.py examples/secure.kt       # expect none
 python scanner.py examples/.github/workflows/vulnerable.yml   # expect findings
 python scanner.py examples/.github/workflows/secure.yml       # expect none
 python scanner.py examples/vulnerable.toml   # expect findings
@@ -109,6 +113,8 @@ worth a human reading:
 - [`examples/spannercg-scan-2026-12-20.md`](examples/spannercg-scan-2026-12-20.md) — 37 findings, 0 confirmed vulnerabilities
 - [`examples/malwarebytes-mbvpn-linux-scan-2026-12-22.md`](examples/malwarebytes-mbvpn-linux-scan-2026-12-22.md) — Go code, 12 findings (all unpinned first-party actions), 0 confirmed vulnerabilities
 - [`examples/open-source-readiness-scan-2026-12-22.md`](examples/open-source-readiness-scan-2026-12-22.md) — Docs site, 1 finding (false positive), 0 confirmed vulnerabilities
+- [`examples/cyclonedx-core-java-scan-2026-12-22.md`](examples/cyclonedx-core-java-scan-2026-12-22.md) — Java SBOM library, 243 findings (231 false positives, 12 acceptable by design), 0 confirmed vulnerabilities
+- [`examples/s3mock-scan-2026-12-22.md`](examples/s3mock-scan-2026-12-22.md) — Java S3 mock, 35 findings (70 with tests), 0 confirmed vulnerabilities
 
 ## Prevention cheat sheet
 
