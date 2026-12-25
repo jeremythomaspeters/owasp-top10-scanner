@@ -14,8 +14,8 @@ Exit code 0 = no findings at or above the minimum severity, 1 = findings.
 
 A finding whose match is only mentioned in a string literal (documentation,
 an error message, a check definition) is still reported, but marked
-[NOT SURE] with confidence "uncertain" — the scanner flags it and says it
-is not sure, rather than hiding it. --ai-triage asks Gemini (your own key:
+[POSSIBLE FALSE POSITIVE] with confidence "uncertain" — the scanner flags
+it and says so, rather than hiding it. --ai-triage asks Gemini (your own key:
 GEMINI_API_KEY, or asked for interactively) to judge each finding; see
 triage_findings.
 """
@@ -1654,11 +1654,11 @@ def _string_spans(line: str) -> list[tuple[int, int]]:
     for a security scanner). Backticks are not string delimiters:
     template literals and Go raw strings can contain ${...} code.
 
-    Used only to label findings "not sure", never to hide them. An eval
+    Used only to label findings as possible false positives, never to hide them. An eval
     call inside f-string braces is inside the f-string span, so it is
     marked uncertain too: the scanner cannot tell an interpolated
     expression from plain text without parsing, so it flags the hit and
-    says it is not sure.
+    marks it a possible false positive.
     """
     spans: list[tuple[int, int]] = []
     i = 0
@@ -2709,11 +2709,11 @@ def main(argv: list[str] | None = None) -> int:
         for f in findings:
             header = f"[{f.severity.upper()}] {f.category} — {f.title}"
             if f.confidence == "uncertain":
-                header += " [NOT SURE]"
+                header += " [POSSIBLE FALSE POSITIVE]"
             print(header)
             print(f"  {f.file}:{f.line}: {f.snippet}")
             if f.confidence == "uncertain":
-                print(f"  Not sure: {f.note}")
+                print(f"  Possible false positive: {f.note}")
             if f.ai_verdict:
                 print(f"  AI triage: {f.ai_verdict.replace('_', ' ').title()} — {f.ai_reasoning}")
             print(f"  Fix: {f.recommendation}\n")

@@ -52,15 +52,16 @@ python scanner.py /path/to/your/project --include-tests
 python scanner.py /path/to/your/project --ai-triage
 ```
 
-## "Not sure" findings
+## "Possible false positive" findings
 
-The scanner is a regex heuristic, and it says so when it is not sure. A
+The scanner is a regex heuristic, and it says so when a finding may be a
+false positive. A
 finding whose match is only mentioned inside a string literal — documentation,
 an error message, a check definition — is still reported, but marked
-`[NOT SURE]` with `"confidence": "uncertain"` in JSON, plus a short note
+`[POSSIBLE FALSE POSITIVE]` with `"confidence": "uncertain"` in JSON, plus a short note
 explaining why. A real call on its own line is reported as usual. The label
 is not a removal: the finding still counts in the summary. Value-based
-checks (a hardcoded secret, a plain-HTTP URL) are never marked not sure just
+checks (a hardcoded secret, a plain-HTTP URL) are never marked possible false positives just
 for being in a string — for those, the string is the value.
 
 ## AI triage (--ai-triage)
