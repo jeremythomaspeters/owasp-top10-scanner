@@ -115,6 +115,7 @@ worth a human reading:
 - [`examples/open-source-readiness-scan-2026-12-22.md`](examples/open-source-readiness-scan-2026-12-22.md) — Docs site, 1 finding (false positive), 0 confirmed vulnerabilities
 - [`examples/cyclonedx-core-java-scan-2026-12-22.md`](examples/cyclonedx-core-java-scan-2026-12-22.md) — Java SBOM library, 243 findings (231 false positives, 12 acceptable by design), 0 confirmed vulnerabilities
 - [`examples/s3mock-scan-2026-12-22.md`](examples/s3mock-scan-2026-12-22.md) — Java S3 mock, 35 findings (70 with tests), 0 confirmed vulnerabilities
+- [`examples/openai-python-scan-2026-12-25.md`](examples/openai-python-scan-2026-12-25.md) — Official OpenAI Python SDK, 41 findings (1,100 with tests), 0 confirmed vulnerabilities
 
 ## Prevention cheat sheet
 
