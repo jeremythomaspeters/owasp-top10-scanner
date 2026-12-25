@@ -1,7 +1,8 @@
 # OWASP Top 10 Scanner
 
 A small, dependency-free static scanner that checks Python, JavaScript/TypeScript,
-HTML, CSS, PHP, JSON, Ruby, Go, Java, and Kotlin code, plus GitHub Actions workflows (YAML) and Python packaging metadata (TOML), against the **OWASP Top 10 (2025)** — the ten most critical security risks to
+HTML, CSS, PHP, JSON, Ruby, Go, Java, Kotlin, Rust, C, C++, Objective-C, C#,
+Scala, and Swift code, plus GitHub Actions workflows (YAML) and Python packaging metadata (TOML), against the **OWASP Top 10 (2025)** — the ten most critical security risks to
 web applications, ordered by prevalence and impact.
 
 This is a learning tool and a first line of defence, not a replacement for a real
@@ -87,6 +88,20 @@ python scanner.py examples/vulnerable.java   # expect findings
 python scanner.py examples/secure.java       # expect none
 python scanner.py examples/vulnerable.kt   # expect findings
 python scanner.py examples/secure.kt       # expect none
+python scanner.py examples/vulnerable.rs   # expect findings
+python scanner.py examples/secure.rs       # expect none
+python scanner.py examples/vulnerable.c    # expect findings
+python scanner.py examples/secure.c        # expect none
+python scanner.py examples/vulnerable.cpp  # expect findings
+python scanner.py examples/secure.cpp      # expect none
+python scanner.py examples/vulnerable.m    # expect findings
+python scanner.py examples/secure.m        # expect none
+python scanner.py examples/vulnerable.cs   # expect findings
+python scanner.py examples/secure.cs       # expect none
+python scanner.py examples/vulnerable.scala   # expect findings
+python scanner.py examples/secure.scala       # expect none
+python scanner.py examples/vulnerable.swift   # expect findings
+python scanner.py examples/secure.swift       # expect none
 python scanner.py examples/.github/workflows/vulnerable.yml   # expect findings
 python scanner.py examples/.github/workflows/secure.yml       # expect none
 python scanner.py examples/vulnerable.toml   # expect findings

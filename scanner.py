@@ -2,10 +2,10 @@
 """owasp-top10-scanner: a lightweight static scanner for the OWASP Top 10 (2025).
 
 Scans Python, JavaScript/TypeScript, HTML, CSS, PHP, JSON, Ruby, Go, Java,
-and Kotlin files for common patterns mapped to the OWASP Top 10 2025 categories
-(A01-A10). Every finding is a heuristic, not proof of a vulnerability:
-confirm each one by reading the surrounding code before reporting or
-fixing it.
+Kotlin, Rust, C, C++, Objective-C, C#, Scala, and Swift files for common patterns
+mapped to the OWASP Top 10 2025 categories (A01-A10). Every finding is a
+heuristic, not proof of a vulnerability: confirm each one by reading the
+surrounding code before reporting or fixing it.
 
 Usage:
     python scanner.py <path> [--json] [--min-severity high]
@@ -238,6 +238,13 @@ RUBY_EXTENSIONS = {".rb", ".rake"}
 GO_EXTENSIONS = {".go"}
 JAVA_EXTENSIONS = {".java"}
 KOTLIN_EXTENSIONS = {".kt", ".kts"}
+RUST_EXTENSIONS = {".rs"}
+C_EXTENSIONS = {".c", ".h"}
+CPP_EXTENSIONS = {".cpp", ".cc", ".cxx", ".hpp"}
+OBJC_EXTENSIONS = {".m", ".mm"}
+CSHARP_EXTENSIONS = {".cs"}
+SCALA_EXTENSIONS = {".scala"}
+SWIFT_EXTENSIONS = {".swift"}
 REQUIREMENTS_NAMES = {"requirements.txt", "requirements-dev.txt"}
 
 # CSS-only checks: same tuple shape as CHECKS, run only on .css.
@@ -656,30 +663,30 @@ GO_CHECKS = [
         "profiles). Do not import it in production builds — gate it "
         "behind a build tag or a debug-only flag.",
     ),
-    # A03 — Injection
+    # A05 — Injection
     (
-        "A03", "SQL query built with fmt.Sprintf",
+        "A05", "SQL query built with fmt.Sprintf",
         "high", re.compile(r'\bfmt\.Sprintf\s*\(\s*"(?:SELECT|INSERT|UPDATE|DELETE|DROP|WITH)\b'),
         "Use parameterized queries (? or $1 placeholders) with db.Query / "
         "db.Exec args. Formatting values into the SQL string makes it "
         "injectable.",
     ),
     (
-        "A03", "SQL query built with string concatenation",
+        "A05", "SQL query built with string concatenation",
         "high", re.compile(r"\.(?:Query|QueryRow|Exec|QueryContext|ExecContext|QueryRowContext)\s*\([^)]*\+"),
         "Use parameterized queries (? or $1 placeholders) with db.Query / "
         "db.Exec args. Concatenating values into the SQL string makes it "
         "injectable.",
     ),
     (
-        "A03", "Shell command built with interpolation or shell -c",
+        "A05", "Shell command built with interpolation or shell -c",
         "high", re.compile(r'\bexec\.Command\s*\([^)]*(?:fmt\.Sprintf|\+)|\bexec\.Command\s*\(\s*"(?:sh|bash|zsh)"\s*,\s*"-c"'),
         "Never build a command line from input. Pass arguments as separate "
         "exec.Command args, and never invoke a shell with -c on "
         "user-influenced input.",
     ),
     (
-        "A03", "HTML rendered with text/template",
+        "A05", "HTML rendered with text/template",
         "medium", re.compile(r'"text/template"'),
         "text/template does not escape HTML — output built with it is an "
         "XSS vector. Use html/template for anything rendered as HTML, and "
@@ -804,30 +811,30 @@ JAVA_CHECKS = [
         "impersonate the server (MITM) even with a valid certificate chain. "
         "Use the default verifier, or pin the expected hostname.",
     ),
-    # A03 — Injection
+    # A05 — Injection
     (
-        "A03", "SQL query built with String.format",
+        "A05", "SQL query built with String.format",
         "high", re.compile(r'String\s*\.\s*format\s*\(\s*"(?:SELECT|INSERT|UPDATE|DELETE|DROP|WITH)\b', re.IGNORECASE),
         "Use parameterized queries (PreparedStatement with ? placeholders, or "
         "a named-parameter template). Formatting values into the SQL string "
         "makes it injectable.",
     ),
     (
-        "A03", "SQL query built with string concatenation (JDBC)",
+        "A05", "SQL query built with string concatenation (JDBC)",
         "high", re.compile(r"\b(?:executeQuery|executeUpdate|execute|executeLargeUpdate)\s*\([^)]*(?:\"[^\"]*\"\s*\+|\+\s*\"[^\"]*\")"),
         "Use PreparedStatement with ? placeholders and setString()/setInt() "
         "for values. Concatenating values into the SQL string makes the "
         "query injectable.",
     ),
     (
-        "A03", "SQL query built with string concatenation (JPA)",
+        "A05", "SQL query built with string concatenation (JPA)",
         "high", re.compile(r"\b(?:createQuery|createNativeQuery)\s*\([^)]*(?:\"[^\"]*\"\s*\+|\+\s*\"[^\"]*\")"),
         "Use a typed query with named or positional parameters "
         "(:name / ?1) and setParameter(). Concatenating values into the "
         "query string makes it injectable.",
     ),
     (
-        "A03", "Shell command built with concatenation or a shell -c",
+        "A05", "Shell command built with concatenation or a shell -c",
         "high", re.compile(
             r"Runtime\s*\.\s*getRuntime\s*\(\s*\)\s*\.\s*exec\s*\([^)]*(?:\+|String\s*\.\s*format\s*\()"
             r"|Runtime\s*\.\s*getRuntime\s*\(\s*\)\s*\.\s*exec\s*\([^)]*\"(?:sh|bash|zsh)\"\s*,\s*\"-c\""
@@ -957,20 +964,652 @@ JAVA_CHECKS = [
 # identically), so these cover only what Kotlin spells differently:
 # string templates ("...$name" / "...${name}") inside SQL and shell calls.
 KOTLIN_CHECKS = [
-    # A03 — Injection
+    # A05 — Injection
     (
-        "A03", "SQL query built with a Kotlin string template",
+        "A05", "SQL query built with a Kotlin string template",
         "high", re.compile(r'\b(?:executeQuery|executeUpdate|execute|prepareStatement|createQuery|createNativeQuery|query)\s*\(\s*"[^"]*\$(?:\{)?[a-zA-Z_]'),
         "Use parameterized queries (PreparedStatement with ? placeholders, "
         "or a named-parameter template). Interpolating values into the SQL "
         "string with $name / ${name} makes it injectable.",
     ),
     (
-        "A03", "Shell command built with a Kotlin string template",
+        "A05", "Shell command built with a Kotlin string template",
         "high", re.compile(r'Runtime\s*\.\s*getRuntime\s*\(\s*\)\s*\.\s*exec\s*\(\s*"[^"]*\$(?:\{)?[a-zA-Z_]|ProcessBuilder\s*\([^)]*"[^"]*\$(?:\{)?[a-zA-Z_]'),
         "Never build a command line from input. Pass arguments as separate "
         "ProcessBuilder args, and never interpolate a value into a shell "
         "command string.",
+    ),
+]
+
+# Rust-only checks: same tuple shape as CHECKS, run only on .rs.
+# The generic CHECKS also run on Rust files (hardcoded secrets with =,
+# plain http:// URLs), so these cover only what the generic patterns miss
+# or what Rust spells differently: format!-built queries, Command, unsafe,
+# and the md-5/sha1 crate APIs.
+# Note on categories: injection is A05 in the OWASP Top 10 2025. The Go/Java
+# lists used to label it A03 (a leftover from the 2021 numbering); those
+# labels were fixed to A05 on 2026-12-25, and the new languages use A05.
+RUST_CHECKS = [
+    # A04 — Cryptographic Failures
+    (
+        "A04", "Weak hash algorithm (Md5 / Sha1 crates)",
+        "high", re.compile(r"\b(?:Md5|Sha1)::(?:new|digest)\s*\("),
+        "MD5 and SHA-1 are broken for security use. Hash passwords with "
+        "Argon2 or bcrypt, and use Sha256 or better for integrity checks.",
+    ),
+    (
+        "A04", "Hardcoded secret (const / static / typed let)",
+        "critical", re.compile(
+            r"(?i)\b(?:const|static|let)\s+\w*(?:password|secret|api[_-]?key|token)\w*\s*:\s*[^=;]*=\s*\"[^\"]{4,}\""
+        ),
+        "Never hardcode secrets. Load them from a secret manager or "
+        "environment variables, and rotate any secret that was ever "
+        "committed. (The generic check covers untyped let bindings; this "
+        "one covers const/static/typed declarations, where the type sits "
+        "between the name and the value.)",
+    ),
+    # A05 — Injection
+    (
+        "A05", "SQL query built with format!",
+        "high", re.compile(r"\bformat!\s*\(\s*\"(?:SELECT|INSERT|UPDATE|DELETE|DROP|WITH)\b[^\"]*\{\s*"),
+        "Use parameterized queries (? or $1 placeholders) with sqlx / "
+        "rusqlite bind parameters. Formatting values into the SQL string "
+        "with format! makes it injectable.",
+    ),
+    (
+        "A05", "Shell command built from input or a shell -c",
+        "high", re.compile(
+            r"\bCommand::new\s*\(\s*(?:\"(?:sh|bash|zsh)\"|[a-zA-Z_])"
+            r"|\.arg\s*\(\s*format!\s*\("
+        ),
+        "Never build a command line from input. Pass arguments as separate "
+        ".arg() values, and never invoke a shell with -c on "
+        "user-influenced input. (A literal program name such as "
+        "Command::new(\"ls\") is fine — this fires only on a variable "
+        "program, a shell, or a format! argument.)",
+    ),
+    # A08 — Software or Data Integrity Failures
+    (
+        "A08", "unsafe block bypasses memory safety",
+        "medium", re.compile(r"\bunsafe\s*\{"),
+        "An unsafe block turns off Rust's memory-safety guarantees for "
+        "everything inside it — audit it, keep it as small as possible, "
+        "and document the invariants the compiler can no longer check.",
+    ),
+    (
+        "A08", "Unsafe deserialization (bincode)",
+        "high", re.compile(r"\bbincode::(?:deserialize|deserialize_from)\s*\("),
+        "Never deserialize untrusted bytes with bincode — it trusts the "
+        "input's shape. Use serde_json (or a signed, versioned format) "
+        "for data you did not create.",
+    ),
+    # A10 — Mishandling of Exceptional Conditions
+    (
+        "A10", "unwrap() / expect() panics on bad input",
+        "low", re.compile(r"\.(?:unwrap|expect)\s*\("),
+        "unwrap() and expect() panic — in server or library code a bad "
+        "value crashes the process (denial of service). Propagate the "
+        "error with ? or handle it instead.",
+    ),
+    # A02 — Security Misconfiguration
+    (
+        "A02", "TLS verification disabled (danger_accept_invalid_certs)",
+        "high", re.compile(r"\bdanger_accept_invalid_(?:certs|hostnames)\s*\(\s*true\s*\)"),
+        "Never accept invalid certificates or hostnames in production — "
+        "it lets anyone on the network impersonate the server (MITM). "
+        "Use the default verifier, or pin the expected CA.",
+    ),
+    (
+        "A10", "Possible SSRF: reqwest request with a non-literal URL",
+        "high", re.compile(
+            r"\breqwest::(?:get|post)\s*\(\s*[a-zA-Z_]"
+            r"|\bClient::new\s*\(\s*\)\s*\.\s*(?:get|post)\s*\(\s*[a-zA-Z_]"
+        ),
+        "Validate the URL against an allow-list of hosts and schemes "
+        "before fetching it. A URL built from user input lets an attacker "
+        "reach internal services — server-side request forgery.",
+    ),
+    # A09 — Security Logging and Alerting Failures
+    (
+        "A09", "Sensitive value passed to a log/print call",
+        "low", re.compile(
+            r"\b(?:println!|eprintln!|log::(?:info|debug|warn|error)!|info!|debug!|warn!|error!)\s*\([^)]*\b\w*(?:password|passwd|secret|api[_-]?key|token|auth|bearer)\b",
+            re.IGNORECASE,
+        ),
+        "Log lines are often shipped to a central store and kept for "
+        "months. Never log passwords, secrets, tokens, or credentials — "
+        "log that the event happened, not the value.",
+    ),
+]
+
+# C-only checks: same tuple shape as CHECKS, run on .c/.h (and on .cpp/
+# .cc/.cxx/.hpp and .m/.mm too — C++ and Objective-C are supersets of C,
+# so the C checks run on them as well, with CPP_CHECKS / OBJC_CHECKS
+# adding what each spells differently). The generic CHECKS also run on
+# C files (hardcoded secrets with =, plain http:// URLs), so these cover
+# only what the generic patterns miss: the unsafe string functions,
+# format-string bugs, system()/popen(), and the OpenSSL APIs. Note the
+# generic loop skips lines starting with '#', so the #define secret
+# check below lives here, where #define lines are still seen.
+C_CHECKS = [
+    # A04 — Cryptographic Failures
+    (
+        "A04", "Weak hash algorithm (MD5 / SHA1)",
+        "high", re.compile(
+            r"(?:\b(?:MD5|SHA1)(?:_Init|_Update|_Final)?\s*\(|\bEVP_(?:md5|sha1)\s*\()"
+        ),
+        "MD5 and SHA-1 are broken for security use. Use EVP_sha256() or "
+        "better for integrity checks, and a proper password hash (Argon2 "
+        "or bcrypt) for passwords.",
+    ),
+    (
+        "A04", "Weak cipher (DES / RC4)",
+        "high", re.compile(r"\b(?:DES_\w+|RC4)\s*\("),
+        "DES and RC4 are broken. Use AES-GCM (EVP_aes_256_gcm) with a "
+        "random IV instead.",
+    ),
+    (
+        "A04", "Hardcoded secret in a #define",
+        "critical", re.compile(
+            r"(?i)#\s*define\s+\w*(?:password|secret|api[_-]?key|token)\w*\s+\"[^\"]{4,}\""
+        ),
+        "Never hardcode secrets. Load them from a secret manager or "
+        "environment variables, and rotate any secret that was ever "
+        "committed. (The generic check covers = assignments; this one "
+        "covers #define, which the generic loop skips.)",
+    ),
+    (
+        "A04", "Insecure random values from rand()",
+        "high", re.compile(
+            r"(?:\brand\s*\(\s*\)[^\n]*(?:token|secret|password|passwd|session|nonce|otp|csrf|salt|apikey|api[_-]?key|private[_-]?key)"
+            r"|(?:token|secret|password|passwd|session|nonce|otp|csrf|salt|apikey|api[_-]?key|private[_-]?key)[^\n]*\brand\s*\(\s*\))",
+            re.IGNORECASE,
+        ),
+        "rand() is predictable — never use it for tokens, secrets, "
+        "passwords, sessions, or keys. Use getrandom() or arc4random() "
+        "instead.",
+    ),
+    # A05 — Injection (buffer overflows and format strings are the C
+    # form of injection: attacker-controlled input reaching a fixed
+    # buffer or a format string)
+    (
+        "A05", "Unsafe string function (strcpy / strcat / sprintf / gets)",
+        "high", re.compile(r"\b(?:strcpy|strcat|sprintf|gets|vsprintf)\s*\("),
+        "strcpy, strcat, sprintf, gets, and vsprintf do no bounds "
+        "checking — a long input overflows the buffer. Use snprintf, "
+        "strncpy (with an explicit terminator), or fgets instead.",
+    ),
+    (
+        "A05", "Format string from a variable (printf / sprintf)",
+        "high", re.compile(
+            r"\bprintf\s*\(\s*[a-zA-Z_]\w*\s*[,)]"
+            r"|\bsprintf\s*\(\s*[^,]+,\s*[a-zA-Z_]\w*\s*[,)]"
+            r"|\bfprintf\s*\(\s*(?:stderr|stdout|stdin)\s*,\s*[a-zA-Z_]\w*\s*[,)]"
+        ),
+        "A format string that comes from a variable lets an attacker "
+        "read and write memory (%x / %n). Pass a literal format string "
+        "and the value as an argument instead.",
+    ),
+    (
+        "A05", "scanf without a field width (%s)",
+        "high", re.compile(r"\bscanf\s*\(\s*\"[^\"]*%s"),
+        "scanf(\"%s\") reads without a bound and overflows the buffer. "
+        "Give the field a width (\"%63s\" for a 64-byte buffer) or use "
+        "fgets instead.",
+    ),
+    (
+        "A05", "Shell command execution with unsanitized input",
+        "high", re.compile(
+            r"\b(?:system|popen)\s*\(\s*(?![\"'])[a-zA-Z_]"
+            r"|\bexec[lv][pe]?\s*\(\s*[a-zA-Z_]"
+        ),
+        "Never pass a variable to system(), popen(), or the exec family "
+        "— it runs whatever the input contains. Validate against an "
+        "allow-list, or pass arguments as a list to execv() with a fixed "
+        "program path. (A literal command string is fine — this fires "
+        "only on a variable first argument.)",
+    ),
+    # A02 — Security Misconfiguration
+    (
+        "A02", "World-writable file (chmod 0777)",
+        "medium", re.compile(r"\bchmod\s*\([^)]*0?777\b"),
+        "chmod 0777 makes the file writable by everyone on the machine. "
+        "Use the narrowest mode that works (0600 for secrets, 0644 for "
+        "data).",
+    ),
+    # A09 — Security Logging and Alerting Failures
+    (
+        "A09", "Sensitive value passed to syslog",
+        "low", re.compile(
+            r"\bsyslog\s*\([^)]*\b\w*(?:password|passwd|secret|api[_-]?key|token)\b",
+            re.IGNORECASE,
+        ),
+        "Log lines are often shipped to a central store and kept for "
+        "months. Never log passwords, secrets, tokens, or credentials — "
+        "log that the event happened, not the value.",
+    ),
+    # A10 — Mishandling of Exceptional Conditions
+    (
+        "A10", "Insecure temporary file (tmpnam / mktemp)",
+        "medium", re.compile(r"\b(?:tmpnam|mktemp)\s*\("),
+        "tmpnam() and mktemp() produce predictable names an attacker can "
+        "claim first (symlink attack). Use mkstemp() instead — it creates "
+        "the file atomically with mode 0600.",
+    ),
+]
+
+# C++-only checks: same tuple shape as CHECKS, run only on .cpp/.cc/
+# .cxx/.hpp. C_CHECKS run on C++ files too (the C APIs are all callable
+# from C++), so these cover only what C++ spells differently: CryptoPP,
+# string-built SQL, Boost/cereal deserialization, and std::cout logging.
+CPP_CHECKS = [
+    # A04 — Cryptographic Failures
+    (
+        "A04", "Weak hash algorithm (CryptoPP MD5 / SHA1)",
+        "high", re.compile(r"\bCryptoPP::(?:Weak::)?(?:MD5|SHA1)\b"),
+        "MD5 and SHA-1 are broken for security use. Use CryptoPP::SHA256 "
+        "or better for integrity checks, and a proper password hash "
+        "for passwords.",
+    ),
+    # A05 — Injection
+    (
+        "A05", "SQL query built with string concatenation",
+        "high", re.compile(
+            r"\"(?:SELECT|INSERT|UPDATE|DELETE|DROP)\b[^\"]*\"\s*\+|\+\s*\"(?:SELECT|INSERT|UPDATE|DELETE|DROP)\b"
+        ),
+        "Use parameterized queries (prepared statements with ? "
+        "placeholders). Concatenating values into the SQL string makes "
+        "it injectable.",
+    ),
+    # A08 — Software or Data Integrity Failures
+    (
+        "A08", "Unsafe deserialization (Boost / cereal archive)",
+        "high", re.compile(r"\b(?:boost::archive::(?:binary|text|xml)_iarchive|cereal::BinaryInputArchive)\b"),
+        "Never deserialize untrusted data with a Boost or cereal input "
+        "archive — it can instantiate arbitrary types. Use a safe format "
+        "(JSON) or verify a signature first.",
+    ),
+    # A09 — Security Logging and Alerting Failures
+    (
+        "A09", "Sensitive value written to std::cout",
+        "low", re.compile(
+            r"\bstd::cout\s*<<[^;]*\b\w*(?:password|passwd|secret|api[_-]?key|token)\b",
+            re.IGNORECASE,
+        ),
+        "Log lines are often shipped to a central store and kept for "
+        "months. Never log passwords, secrets, tokens, or credentials — "
+        "log that the event happened, not the value.",
+    ),
+]
+
+# Objective-C-only checks: same tuple shape as CHECKS, run only on .m/.mm.
+# C_CHECKS run on Objective-C files too (the C APIs are all callable from
+# Objective-C), so these cover only what Cocoa spells differently:
+# stringWithFormat-built queries, NSUserDefaults secrets, CommonCrypto,
+# NSLog, and NSPredicate format strings. One check is file/window-level
+# and lives in scan_file, not here: a URLSession challenge handler that
+# accepts any server trust.
+OBJC_CHECKS = [
+    # A04 — Cryptographic Failures
+    (
+        "A04", "Hardcoded secret (NSString literal)",
+        "critical", re.compile(
+            r"(?i)\b\w*(?:password|secret|api[_-]?key|token)\w*\s*=\s*@\"[^\"]{4,}\""
+        ),
+        "Never hardcode secrets. Load them from a secret manager, the "
+        "Keychain, or environment variables, and rotate any secret that "
+        "was ever committed. (The generic check covers plain \"...\" "
+        "literals; this one covers @\"...\" NSString literals.)",
+    ),
+    (
+        "A04", "Weak hash algorithm (CommonCrypto CC_MD5 / CC_SHA1)",
+        "high", re.compile(r"\bCC_(?:MD5|SHA1)\s*\("),
+        "MD5 and SHA-1 are broken for security use. Use CC_SHA256 or "
+        "better for integrity checks, and a proper password hash for "
+        "passwords.",
+    ),
+    (
+        "A04", "Secret stored in NSUserDefaults, not the Keychain",
+        "high", re.compile(
+            r"(?i)\bsetObject:\s*\w*(?:password|secret|api[_-]?key|token)\w*\s+forKey:"
+        ),
+        "NSUserDefaults is stored unencrypted in the app's plist — "
+        "anyone with the device backup can read it. Store passwords, "
+        "tokens, and keys in the Keychain (SecItemAdd / SecItemCopyMatching) "
+        "instead.",
+    ),
+    # A05 — Injection
+    (
+        "A05", "SQL query built with stringWithFormat",
+        "high", re.compile(r"stringWithFormat\s*:\s*@\"(?:SELECT|INSERT|UPDATE|DELETE|DROP)\b[^\"]*%@"),
+        "Use parameterized queries (sqlite3_bind_* or FMDB placeholders). "
+        "Formatting values into the SQL string with stringWithFormat "
+        "makes it injectable.",
+    ),
+    (
+        "A05", "Shell invoked via NSTask",
+        "high", re.compile(r"setLaunchPath\s*:\s*@\"(?:/bin/sh|/bin/bash|/bin/zsh)\""),
+        "Launching /bin/sh from NSTask runs a shell on whatever arguments "
+        "follow. Launch the tool directly with an arguments array instead.",
+    ),
+    (
+        "A05", "Predicate built with a format string (NSPredicate injection)",
+        "high", re.compile(r"predicateWithFormat\s*:\s*@\"[^\"]*%@"),
+        "A predicate format string with %@ substitutions can be "
+        "influenced by input. Use predicateWithSubstitutionVariables: or "
+        "bind the values with NSExpression instead.",
+    ),
+    # A09 — Security Logging and Alerting Failures
+    (
+        "A09", "Sensitive value passed to NSLog",
+        "low", re.compile(
+            r"\bNSLog\s*\([^)]*\b\w*(?:password|passwd|secret|api[_-]?key|token|auth)\b",
+            re.IGNORECASE,
+        ),
+        "Log lines are often shipped to a central store and kept for "
+        "months — and NSLog output is visible in device logs. Never log "
+        "passwords, secrets, tokens, or credentials.",
+    ),
+]
+
+# C#-only checks: same tuple shape as CHECKS, run only on .cs.
+# The generic CHECKS also run on C# files (hardcoded secrets with =,
+# plain http:// URLs, eval()/exec()), so these cover only what the
+# generic patterns miss or what C# spells differently: SqlCommand,
+# Process.Start, BinaryFormatter, the System.Security.Cryptography
+# APIs, XXE, and certificate validation.
+CSHARP_CHECKS = [
+    # A05 — Injection
+    (
+        "A05", "SQL query built with concatenation or interpolation",
+        "high", re.compile(
+            r"new\s+SqlCommand\s*\(\s*\$\""
+            r"|new\s+SqlCommand\s*\([^)]*\+"
+            r"|\$\s*\"(?:SELECT|INSERT|UPDATE|DELETE|DROP)\b"
+        ),
+        "Use parameterized queries (SqlParameter with @name placeholders). "
+        "Concatenating or interpolating values into the SQL string makes "
+        "it injectable.",
+    ),
+    (
+        "A05", "Shell command built from input (Process.Start)",
+        "high", re.compile(
+            r"\bProcess\.Start\s*\(\s*\$\""
+            r"|\bProcess\.Start\s*\([^)]*\+"
+        ),
+        "Never build a command line from input. Pass the program and its "
+        "arguments separately (ProcessStartInfo with ArgumentList), and "
+        "never interpolate a value into the command string.",
+    ),
+    (
+        "A05", "Response.Write with request input (reflected XSS)",
+        "high", re.compile(r"\bResponse\.Write\s*\([^)]*Request\s*\["),
+        "Response.Write with request data is a reflected XSS vector. "
+        "Encode output (Html.Encode / <%: %>) or use a Razor view instead.",
+    ),
+    (
+        "A05", "Request validation disabled (ValidateInput false)",
+        "medium", re.compile(r"ValidateInput\s*\(\s*false\s*\)|ValidateRequest\s*=\s*['\"]false['\"]"),
+        "ValidateInput(false) / ValidateRequest=\"false\" turns off "
+        "ASP.NET's request validation — unencoded input reaches the page. "
+        "Leave validation on and encode output instead.",
+    ),
+    # A08 — Software or Data Integrity Failures
+    (
+        "A08", "Unsafe deserialization (BinaryFormatter / SoapFormatter)",
+        "high", re.compile(r"\b(?:BinaryFormatter|SoapFormatter|NetDataContractSerializer|ObjectStateFormatter)\b"),
+        "Never deserialize untrusted data with BinaryFormatter, "
+        "SoapFormatter, or NetDataContractSerializer — they can "
+        "instantiate arbitrary types. Use System.Text.Json (or a signed, "
+        "versioned format) instead.",
+    ),
+    # A04 — Cryptographic Failures
+    (
+        "A04", "Weak hash or cipher (MD5 / SHA1 / DES / RC2)",
+        "high", re.compile(
+            r"\b(?:MD5|SHA1)\.Create\s*\(|\b(?:MD5|SHA1|DES|RC2)CryptoServiceProvider\b"
+        ),
+        "MD5, SHA-1, DES, and RC2 are broken for security use. Hash "
+        "passwords with bcrypt or PBKDF2, use SHA-256 or better for "
+        "integrity checks, and AES-GCM for encryption.",
+    ),
+    # A05 — Injection (XXE)
+    (
+        "A05", "XXE: DTD processing enabled or external resolver",
+        "high", re.compile(r"\bDtdProcessing\s*\.\s*Parse\b|\bXmlUrlResolver\b"),
+        "DtdProcessing.Parse (and an XmlUrlResolver) lets an "
+        "attacker-supplied document read local files or exhaust the "
+        "parser (XXE / billion laughs). Use DtdProcessing.Prohibit and "
+        "XmlResolver = null instead.",
+    ),
+    # A02 — Security Misconfiguration
+    (
+        "A02", "TLS verification disabled (certificate callback)",
+        "high", re.compile(
+            r"\bDangerousAcceptAnyServerCertificateValidator\b"
+            r"|ServerCertificateValidationCallback[^;]*=>\s*true"
+        ),
+        "Never accept any server certificate in production — it lets "
+        "anyone on the network impersonate the server (MITM). Use the "
+        "default validation, or pin the expected certificate.",
+    ),
+    # A09 — Security Logging and Alerting Failures
+    (
+        "A09", "Sensitive value passed to a log call",
+        "low", re.compile(
+            r"\b(?:Console\.WriteLine|_logger\.(?:LogInformation|LogDebug|LogWarning|LogError)|logger\.(?:Info|Debug|Warn|Error))\s*\([^)]*\b\w*(?:password|passwd|secret|api[_-]?key|token|auth|bearer)\b",
+            re.IGNORECASE,
+        ),
+        "Log lines are often shipped to a central store and kept for "
+        "months. Never log passwords, secrets, tokens, or credentials — "
+        "log that the event happened, not the value.",
+    ),
+    # A10 — Mishandling of Exceptional Conditions (SSRF)
+    (
+        "A10", "Possible SSRF: HttpClient request with a non-literal URL",
+        "high", re.compile(r"\b(?:GetAsync|GetStringAsync|PostAsync|GetStreamAsync)\s*\(\s*[a-zA-Z_]"),
+        "Validate the URL against an allow-list of hosts and schemes "
+        "before fetching it. A URL built from user input lets an attacker "
+        "reach internal services — server-side request forgery.",
+    ),
+]
+
+# Scala-only checks: same tuple shape as CHECKS, run only on .scala.
+# JAVA_CHECKS also run on Scala files (the JVM APIs are called
+# identically), so these cover only what Scala spells differently:
+# string interpolation (s"...") inside SQL and shell calls, scala.util
+# .Random, typed val secrets, and the Play WS / Source.fromURL shapes.
+SCALA_CHECKS = [
+    # A05 — Injection
+    (
+        "A05", "SQL query built with string interpolation",
+        "high", re.compile(r"\b(?:executeQuery|executeUpdate|execute|prepareStatement|createQuery|createNativeQuery|query)\s*\(\s*s\"[^\"]*\$(?:\{)?[a-zA-Z_]"),
+        "Use parameterized queries (PreparedStatement with ? placeholders, "
+        "or a named-parameter template). Interpolating values into the "
+        "SQL string with s\"...$name\" makes it injectable.",
+    ),
+    (
+        "A05", "Shell command built with interpolation or a shell -c",
+        "high", re.compile(
+            r"\bProcess\s*\(\s*s\"[^\"]*\$(?:\{)?[a-zA-Z_]"
+            r"|s\"[^\"]*\$(?:\{)?[a-zA-Z_][^\"]*\"\s*!"
+            r"|Seq\s*\(\s*\"(?:sh|bash|zsh)\"\s*,\s*\"-c\""
+            r"|Runtime\s*\.\s*getRuntime\s*\.\s*exec\s*\(\s*s\""
+        ),
+        "Never build a command line from input. Pass arguments as a "
+        "Seq to Process (or separate ProcessBuilder args), and never "
+        "invoke a shell with -c on user-influenced input.",
+    ),
+    # A04 — Cryptographic Failures
+    (
+        "A04", "Insecure random values (scala.util.Random)",
+        "high", re.compile(
+            r"(?:\b(?:token|secret|password|passwd|session|nonce|otp|csrf|salt|api[_-]?key|private[_-]?key)[^\n]*\bscala\.util\.Random\b"
+            r"|\bscala\.util\.Random\b[^\n]*(?:token|secret|password|passwd|session|nonce|otp|csrf|salt|api[_-]?key|private[_-]?key))",
+            re.IGNORECASE,
+        ),
+        "scala.util.Random is predictable — never use it for tokens, "
+        "secrets, passwords, sessions, or keys. Use "
+        "java.security.SecureRandom instead.",
+    ),
+    (
+        "A04", "Hardcoded secret (typed val)",
+        "critical", re.compile(
+            r"(?i)\bval\s+\w*(?:password|secret|api[_-]?key|token)\w*\s*:\s*\w+\s*=\s*\"[^\"]{4,}\""
+        ),
+        "Never hardcode secrets. Load them from a secret manager or "
+        "environment variables, and rotate any secret that was ever "
+        "committed. (The generic check covers untyped vals; this one "
+        "covers typed vals, where the type sits between the name and "
+        "the value.)",
+    ),
+    # A09 — Security Logging and Alerting Failures
+    (
+        "A09", "Sensitive value passed to a log call",
+        "low", re.compile(
+            r"\b(?:logger|Logger)\.(?:info|debug|warn|error)\s*\([^)]*\b\w*(?:password|passwd|secret|api[_-]?key|token|auth|bearer)\b",
+            re.IGNORECASE,
+        ),
+        "Log lines are often shipped to a central store and kept for "
+        "months. Never log passwords, secrets, tokens, or credentials — "
+        "log that the event happened, not the value.",
+    ),
+    # A10 — Mishandling of Exceptional Conditions (SSRF)
+    (
+        "A10", "Possible SSRF: request with a non-literal URL",
+        "high", re.compile(
+            r"\bws\.url\s*\(\s*[a-zA-Z_]"
+            r"|\bSource\.fromURL\s*\(\s*[a-zA-Z_]"
+        ),
+        "Validate the URL against an allow-list of hosts and schemes "
+        "before fetching it. A URL built from user input lets an attacker "
+        "reach internal services — server-side request forgery.",
+    ),
+]
+
+# Swift-only checks: same tuple shape as CHECKS, run only on .swift.
+# Swift shares Apple's frameworks with Objective-C (URLSession, Keychain,
+# UserDefaults, NSLog), so these cover what Swift spells differently:
+# string interpolation (\(...)) inside SQL and shell calls, CryptoKit's
+# Insecure namespace, typed let/var secrets, and the Swift URLSession
+# delegate shape. Two checks are file/window-level and live in scan_file,
+# not here: a URLSession challenge handler that trusts any server trust,
+# and an NSKeyedUnarchiver opened without requiresSecureCoding.
+SWIFT_CHECKS = [
+    # A04 — Cryptographic Failures
+    (
+        "A04", "Weak hash algorithm (CryptoKit Insecure / CommonCrypto)",
+        "high", re.compile(r"\bInsecure\.(?:MD5|SHA1)\b|\bCC_(?:MD5|SHA1)\s*\("),
+        "MD5 and SHA-1 are broken for security use. Use CryptoKit's SHA256 "
+        "(or CC_SHA256) for integrity checks, and a proper password hash "
+        "for passwords.",
+    ),
+    (
+        "A04", "Hardcoded secret (typed let / var)",
+        "critical", re.compile(
+            r"(?i)\b(?:let|var)\s+\w*(?:password|secret|api[_-]?key|token)\w*\s*:\s*\w+\s*=\s*\"[^\"]{4,}\""
+        ),
+        "Never hardcode secrets. Load them from a secret manager, the "
+        "Keychain, or environment variables, and rotate any secret that "
+        "was ever committed. (The generic check covers untyped let/var; "
+        "this one covers typed declarations, where the type sits between "
+        "the name and the value.)",
+    ),
+    (
+        "A04", "Secret stored in UserDefaults, not the Keychain",
+        "high", re.compile(
+            r"(?i)(?:UserDefaults\.\w+\.set|defaults\.set)\s*\(\s*\w*(?:password|secret|api[_-]?key|token)\w*\s*,"
+        ),
+        "UserDefaults is stored unencrypted in the app's plist — anyone "
+        "with the device backup can read it. Store passwords, tokens, and "
+        "keys in the Keychain (SecItemAdd / SecItemCopyMatching) instead.",
+    ),
+    (
+        "A04", "Keychain item accessible without passcode",
+        "medium", re.compile(r"\bkSecAttrAccessibleAlways\b"),
+        "kSecAttrAccessibleAlways lets the item be read even when the "
+        "device is locked and has no passcode. Use "
+        "kSecAttrAccessibleWhenUnlocked (or WhenUnlockedThisDeviceOnly) "
+        "instead.",
+    ),
+    (
+        "A04", "Insecure random values from rand() / random() / drand48()",
+        "high", re.compile(
+            r"(?:\b(?:rand|random|drand48)\s*\(\s*\)[^\n]*(?:token|secret|password|passwd|session|nonce|otp|csrf|salt|apikey|api[_-]?key|private[_-]?key)"
+            r"|(?:token|secret|password|passwd|session|nonce|otp|csrf|salt|apikey|api[_-]?key|private[_-]?key)[^\n]*\b(?:rand|random|drand48)\s*\(\s*\))",
+            re.IGNORECASE,
+        ),
+        "rand(), random(), and drand48() are predictable — never use them "
+        "for tokens, secrets, passwords, sessions, or keys. Use "
+        "SecRandomCopyBytes or Swift's Int.random(in:) instead. "
+        "(Swift's .random(in:) and arc4random() are backed by a CSPRNG, "
+        "so they are not flagged.)",
+    ),
+    # A05 — Injection
+    (
+        "A05", "SQL query built with string interpolation",
+        "high", re.compile(r"\b(?:execute|executeQuery|query|prepare)\s*\([^)]*\"(?:SELECT|INSERT|UPDATE|DELETE|DROP)\b[^\"]*\\\([a-zA-Z_]"),
+        "Use parameterized queries (? placeholders with a bind/arguments "
+        "array). Interpolating values into the SQL string with \\(...\\) "
+        "makes it injectable.",
+    ),
+    (
+        "A05", "Shell command via Process with a shell launch path",
+        "high", re.compile(
+            r"\b(?:launchPath|executableURL)\s*=\s*(?:URL\(fileURLWithPath:\s*)?\"(?:/bin/sh|/bin/bash|/bin/zsh)\""
+            r"|\.arguments\s*=\s*\[[^\]]*\\\("
+        ),
+        "Launching /bin/sh from Process runs a shell on whatever arguments "
+        "follow, and an interpolated argument is code. Launch the tool "
+        "directly (executableURL + an arguments array of fixed strings) "
+        "instead.",
+    ),
+    (
+        "A05", "JavaScript evaluated with interpolation (WKWebView)",
+        "medium", re.compile(r"\bevaluateJavaScript\s*\(\s*\"[^\"]*\\\("),
+        "Interpolating a value into JavaScript evaluated in a WKWebView "
+        "is a script-injection vector. Build the script with JSON-encoded "
+        "arguments or call a page function with the value as a parameter "
+        "instead.",
+    ),
+    (
+        "A05", "Predicate built with a format string (NSPredicate injection)",
+        "high", re.compile(r"\bNSPredicate\s*\(\s*format:\s*\"[^\"]*%@"),
+        "A predicate format string with %@ substitutions can be "
+        "influenced by input. Use predicateWithSubstitutionVariables: "
+        "or bind the values with NSExpression instead.",
+    ),
+    # A08 — Software or Data Integrity Failures
+    (
+        "A08", "Unsafe deserialization (NSKeyedUnarchiver, deprecated API)",
+        "high", re.compile(r"\bNSKeyedUnarchiver\.unarchiveObject\s*\("),
+        "unarchiveObject(with:) decodes without secure coding — it can "
+        "instantiate arbitrary classes from untrusted data. Use "
+        "NSKeyedUnarchiver(forReadingFrom:) with requiresSecureCoding = "
+        "true, or unarchivedObject(ofClass:from:), instead.",
+    ),
+    # A09 — Security Logging and Alerting Failures
+    (
+        "A09", "Sensitive value passed to print / NSLog / os_log",
+        "low", re.compile(
+            r"\b(?:print|NSLog|os_log)\s*\([^)]*\b\w*(?:password|passwd|secret|api[_-]?key|token|auth)\b",
+            re.IGNORECASE,
+        ),
+        "Log lines are often shipped to a central store and kept for "
+        "months — and NSLog output is visible in device logs. Never log "
+        "passwords, secrets, tokens, or credentials — log that the event "
+        "happened, not the value.",
+    ),
+    # A10 — Mishandling of Exceptional Conditions (SSRF)
+    (
+        "A10", "Possible SSRF: URLSession request with a non-literal URL",
+        "high", re.compile(
+            r"\b(?:dataTask|downloadTask|uploadTask)\s*\(\s*with\s*:\s*[a-z][a-zA-Z0-9_]*\b"
+            r"|\bURL\s*\(\s*string\s*:\s*[a-z][a-zA-Z0-9_]*\b"
+        ),
+        "Validate the URL against an allow-list of hosts and schemes "
+        "before fetching it. A URL built from user input lets an attacker "
+        "reach internal services — server-side request forgery.",
     ),
 ]
 
@@ -995,6 +1634,13 @@ def scan_file(path: Path) -> list[Finding]:
     is_go = path.suffix in GO_EXTENSIONS
     is_java = path.suffix in JAVA_EXTENSIONS
     is_kotlin = path.suffix in KOTLIN_EXTENSIONS
+    is_rust = path.suffix in RUST_EXTENSIONS
+    is_c = path.suffix in C_EXTENSIONS
+    is_cpp = path.suffix in CPP_EXTENSIONS
+    is_objc = path.suffix in OBJC_EXTENSIONS
+    is_csharp = path.suffix in CSHARP_EXTENSIONS
+    is_scala = path.suffix in SCALA_EXTENSIONS
+    is_swift = path.suffix in SWIFT_EXTENSIONS
     is_toml = path.suffix in TOML_EXTENSIONS
     is_yaml = path.suffix in YAML_EXTENSIONS
     is_workflow = any(
@@ -1015,8 +1661,8 @@ def scan_file(path: Path) -> list[Finding]:
                 continue  # comments are documentation, not code
             if is_go and line.strip().startswith("//"):
                 continue  # Go comments are documentation, not code
-            if (is_java or is_kotlin) and line.strip().startswith("//"):
-                continue  # Java/Kotlin comments are documentation, not code
+            if (is_java or is_kotlin or is_rust or is_c or is_cpp or is_objc or is_csharp or is_scala or is_swift) and line.strip().startswith("//"):
+                continue  # // comments are documentation, not code
             if not pattern.search(line):
                 continue
             if category == "A01":
@@ -1226,8 +1872,196 @@ def scan_file(path: Path) -> list[Finding]:
                         ),
                     )
                 )
-    if is_java or is_kotlin:
-        for category, title, severity, pattern, recommendation in JAVA_CHECKS + (KOTLIN_CHECKS if is_kotlin else []):
+    if is_rust:
+        for category, title, severity, pattern, recommendation in RUST_CHECKS:
+            for lineno, line in enumerate(lines, start=1):
+                if line.strip().startswith("//"):
+                    continue  # comments are documentation, not code
+                if not pattern.search(line):
+                    continue
+                findings.append(
+                    Finding(
+                        category=category,
+                        title=title,
+                        severity=severity,
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=recommendation,
+                    )
+                )
+    if is_c or is_cpp or is_objc:
+        for category, title, severity, pattern, recommendation in C_CHECKS:
+            for lineno, line in enumerate(lines, start=1):
+                if line.strip().startswith("//"):
+                    continue  # comments are documentation, not code
+                if not pattern.search(line):
+                    continue
+                findings.append(
+                    Finding(
+                        category=category,
+                        title=title,
+                        severity=severity,
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=recommendation,
+                    )
+                )
+    if is_cpp:
+        for category, title, severity, pattern, recommendation in CPP_CHECKS:
+            for lineno, line in enumerate(lines, start=1):
+                if line.strip().startswith("//"):
+                    continue  # comments are documentation, not code
+                if not pattern.search(line):
+                    continue
+                findings.append(
+                    Finding(
+                        category=category,
+                        title=title,
+                        severity=severity,
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=recommendation,
+                    )
+                )
+    if is_objc:
+        for category, title, severity, pattern, recommendation in OBJC_CHECKS:
+            for lineno, line in enumerate(lines, start=1):
+                if line.strip().startswith("//"):
+                    continue  # comments are documentation, not code
+                if not pattern.search(line):
+                    continue
+                findings.append(
+                    Finding(
+                        category=category,
+                        title=title,
+                        severity=severity,
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=recommendation,
+                    )
+                )
+        # A02 — a URLSession challenge handler that accepts any server
+        # trust. The handler spans lines, so it is checked with a window
+        # below the didReceiveChallenge line: credentialForTrust with no
+        # SecTrustEvaluate means the trust is never actually evaluated.
+        for lineno, line in enumerate(lines, start=1):
+            if line.strip().startswith("//"):
+                continue
+            if not re.search(r"didReceiveChallenge\s*:", line):
+                continue
+            window = "\n".join(lines[lineno:lineno + 12])
+            if "credentialForTrust" not in window or "SecTrustEvaluate" in window:
+                continue
+            findings.append(
+                Finding(
+                    category="A02",
+                    title="TLS trust accepted without evaluation (URLSession challenge handler)",
+                    severity="high",
+                    file=str(path),
+                    line=lineno,
+                    snippet=line.strip()[:160],
+                    recommendation=(
+                        "Never answer a challenge with credentialForTrust "
+                        "without evaluating the trust first (SecTrustEvaluate "
+                        "against the expected host / a pinned CA). An "
+                        "unconditional useCredential lets anyone on the "
+                        "network impersonate the server (MITM)."
+                    ),
+                )
+            )
+    if is_csharp:
+        for category, title, severity, pattern, recommendation in CSHARP_CHECKS:
+            for lineno, line in enumerate(lines, start=1):
+                if line.strip().startswith("//"):
+                    continue  # comments are documentation, not code
+                if not pattern.search(line):
+                    continue
+                findings.append(
+                    Finding(
+                        category=category,
+                        title=title,
+                        severity=severity,
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=recommendation,
+                    )
+                )
+    if is_swift:
+        for category, title, severity, pattern, recommendation in SWIFT_CHECKS:
+            for lineno, line in enumerate(lines, start=1):
+                if line.strip().startswith("//"):
+                    continue  # comments are documentation, not code
+                if not pattern.search(line):
+                    continue
+                findings.append(
+                    Finding(
+                        category=category,
+                        title=title,
+                        severity=severity,
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=recommendation,
+                    )
+                )
+        # A02 — a URLSession challenge handler that trusts any server
+        # trust, and A08 — an NSKeyedUnarchiver opened without
+        # requiresSecureCoding. Both span lines, so each is checked with
+        # a window below its opening line (the same shape as the
+        # Objective-C URLSession check above).
+        for lineno, line in enumerate(lines, start=1):
+            if line.strip().startswith("//"):
+                continue
+            if re.search(r"didReceiveChallenge\b", line):
+                window = "\n".join(lines[lineno:lineno + 12])
+                if "URLCredential(trust:" not in window or "SecTrustEvaluate" in window:
+                    continue
+                findings.append(
+                    Finding(
+                        category="A02",
+                        title="TLS trust accepted without evaluation (URLSession challenge handler)",
+                        severity="high",
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=(
+                            "Never answer a challenge with URLCredential(trust:) "
+                            "without evaluating the trust first "
+                            "(SecTrustEvaluateWithError against the expected "
+                            "host / a pinned CA). An unconditional useCredential "
+                            "lets anyone on the network impersonate the server "
+                            "(MITM)."
+                        ),
+                    )
+                )
+            if re.search(r"NSKeyedUnarchiver\s*\(\s*forReading(?:With|From):", line):
+                window = "\n".join(lines[lineno:lineno + 6])
+                if "requiresSecureCoding" in window:
+                    continue
+                findings.append(
+                    Finding(
+                        category="A08",
+                        title="NSKeyedUnarchiver without requiresSecureCoding",
+                        severity="high",
+                        file=str(path),
+                        line=lineno,
+                        snippet=line.strip()[:160],
+                        recommendation=(
+                            "Set unarchiver.requiresSecureCoding = true before "
+                            "decoding, and decode only expected classes "
+                            "(decodeTopLevelObject(of:forKey:)). Without secure "
+                            "coding, an unarchiver can instantiate arbitrary "
+                            "classes from untrusted data."
+                        ),
+                    )
+                )
+    if is_java or is_kotlin or is_scala:
+        for category, title, severity, pattern, recommendation in JAVA_CHECKS + (KOTLIN_CHECKS if is_kotlin else []) + (SCALA_CHECKS if is_scala else []):
             for lineno, line in enumerate(lines, start=1):
                 stripped = line.strip()
                 if stripped.startswith("//") or stripped.startswith("*"):
@@ -1245,7 +2079,7 @@ def scan_file(path: Path) -> list[Finding]:
                         recommendation=recommendation,
                     )
                 )
-        # A03 — XML parser factory without disallow-doctype-decl (XXE),
+        # A05 — XML parser factory without disallow-doctype-decl (XXE),
         # A02 — a TrustManager whose checkServerTrusted body is empty
         # (trust-all), and A07 — a servlet Cookie without setHttpOnly /
         # setSecure. Each spans lines, so each is checked with a window
@@ -1264,7 +2098,7 @@ def scan_file(path: Path) -> list[Finding]:
                     continue  # DTDs are disabled — the secure pattern
                 findings.append(
                     Finding(
-                        category="A03",
+                        category="A05",
                         title="XML parser without XXE protection (disallow-doctype-decl)",
                         severity="high",
                         file=str(path),
@@ -1482,7 +2316,7 @@ def scan_path(root: Path, include_tests: bool = False) -> list[Finding]:
             continue
         if not include_tests and is_test_file(path):
             continue
-        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS | CSS_EXTENSIONS | PHP_EXTENSIONS | JSON_EXTENSIONS | YAML_EXTENSIONS | TOML_EXTENSIONS | RUBY_EXTENSIONS | GO_EXTENSIONS | JAVA_EXTENSIONS | KOTLIN_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
+        if path.suffix in CODE_EXTENSIONS | HTML_EXTENSIONS | CSS_EXTENSIONS | PHP_EXTENSIONS | JSON_EXTENSIONS | YAML_EXTENSIONS | TOML_EXTENSIONS | RUBY_EXTENSIONS | GO_EXTENSIONS | JAVA_EXTENSIONS | KOTLIN_EXTENSIONS | RUST_EXTENSIONS | C_EXTENSIONS | CPP_EXTENSIONS | OBJC_EXTENSIONS | CSHARP_EXTENSIONS | SCALA_EXTENSIONS | SWIFT_EXTENSIONS or path.name in REQUIREMENTS_NAMES:
             findings.extend(scan_file(path))
     return findings
 
