@@ -8,17 +8,28 @@ heuristic, not proof of a vulnerability: confirm each one by reading the
 surrounding code before reporting or fixing it.
 
 Usage:
-    python scanner.py <path> [--json] [--min-severity high]
+    python scanner.py <path> [--json] [--min-severity high] [--ai-triage]
 
 Exit code 0 = no findings at or above the minimum severity, 1 = findings.
+
+A finding whose match is only mentioned in a string literal (documentation,
+an error message, a check definition) is still reported, but marked
+[NOT SURE] with confidence "uncertain" — the scanner flags it and says it
+is not sure, rather than hiding it. --ai-triage asks Gemini (your own key:
+GEMINI_API_KEY, or asked for interactively) to judge each finding; see
+triage_findings.
 """
 
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
+import os
 import re
 import sys
+import urllib.error
+import urllib.request
 from datetime import date
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -39,9 +50,24 @@ class Finding:
     line: int
     snippet: str
     recommendation: str
+    # "likely" normally; "uncertain" when the match is only mentioned in a
+    # string literal (or looks like a code pattern, not a real URL). The
+    # finding is still reported either way — a label is not a removal.
+    confidence: str = "likely"
+    note: str = ""  # why this finding is uncertain; empty when likely
+    ai_verdict: str = ""  # true_positive | false_positive | uncertain
+    ai_reasoning: str = ""  # one line from the AI triage pass
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        data = asdict(self)
+        # "confidence" is always reported. The note and the AI verdict
+        # fields only appear when they carry something.
+        if not data["note"]:
+            del data["note"]
+        if not data["ai_verdict"]:
+            del data["ai_verdict"]
+            del data["ai_reasoning"]
+        return data
 
 
 SEVERITY_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1}
@@ -1618,6 +1644,101 @@ JSON_PLACEHOLDER_VALUES = {"", "test", "testing", "password", "secret", "1234", 
 JSON_PLACEHOLDER_MARKERS = ("your_", "example", "changeme", "change_me", "placeholder", "xxx", "dummy", "sample", "<", "todo")
 
 
+def _string_spans(line: str) -> list[tuple[int, int]]:
+    """Spans (start, end) of string literals on one line.
+
+    Handles '...' and "..." with backslash escapes, and triple-quoted
+    strings that open and close on the same line. A triple-quoted string
+    that opens without closing spans to end of line; its continuation
+    lines are scanned normally (under-suppression is the safe direction
+    for a security scanner). Backticks are not string delimiters:
+    template literals and Go raw strings can contain ${...} code.
+
+    Used only to label findings "not sure", never to hide them. An eval
+    call inside f-string braces is inside the f-string span, so it is
+    marked uncertain too: the scanner cannot tell an interpolated
+    expression from plain text without parsing, so it flags the hit and
+    says it is not sure.
+    """
+    spans: list[tuple[int, int]] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if ch in ("'", '"'):
+            quote = ch
+            triple = line[i:i + 3] == quote * 3
+            start = i
+            i += 3 if triple else 1
+            while i < n:
+                if line[i] == "\\":
+                    i += 2
+                    continue
+                if triple:
+                    if line[i:i + 3] == quote * 3:
+                        i += 3
+                        break
+                    i += 1
+                elif line[i] == quote:
+                    i += 1
+                    break
+                else:
+                    i += 1
+            spans.append((start, i))
+        else:
+            i += 1
+    return spans
+
+
+# Title prefixes whose matches are bare code tokens: when the match sits
+# inside a string literal it is a mention (documentation, an error
+# message, a check definition), not a call. Prefixes, not full titles, so
+# this table itself contains none of the trigger tokens (the innerHTML
+# title, for example, would otherwise flag itself). Only the generic
+# loop calls _finding_confidence, so these prefixes only ever meet the
+# generic checks — the per-language "Unsafe deserialization (...)"
+# titles are not affected. Value-based checks are deliberately NOT here:
+# a hardcoded secret or a URL lives in a string by nature, so the string
+# IS the value — being inside one is not suspicious for those.
+STRING_MENTION_PREFIXES = (
+    "Dynamic code execution",
+    "Raw HTML injection",
+    "Unsafe deserialization",
+)
+
+
+def _finding_confidence(title: str, line: str, match: re.Match) -> tuple[str, str]:
+    """Return (confidence, note) for a finding on this line.
+
+    "likely" unless the match is only mentioned in a string literal, in
+    which case "uncertain" with a plain-language note. The finding is
+    still reported either way — the scanner flags it and says it is not
+    sure, rather than hiding it.
+    """
+    if title == "Plain HTTP URL in code":
+        # A URL is a string value by nature, so being inside a string is
+        # not suspicious. A match containing a backslash is a code pattern
+        # (e.g. a regex fragment), not a URL.
+        if "\\" in match.group(0):
+            return (
+                "uncertain",
+                "the match looks like a code pattern, not a real URL — "
+                "read the surrounding code to confirm.",
+            )
+        return "likely", ""
+    if title.startswith(STRING_MENTION_PREFIXES):
+        start, end = match.span()
+        for span_start, span_end in _string_spans(line):
+            if start >= span_start and end <= span_end:
+                return (
+                    "uncertain",
+                    "the match is inside a string literal, so it may be a "
+                    "mention rather than real code — read the surrounding "
+                    "code to confirm.",
+                )
+    return "likely", ""
+
+
 def scan_file(path: Path) -> list[Finding]:
     findings: list[Finding] = []
     try:
@@ -1663,7 +1784,8 @@ def scan_file(path: Path) -> list[Finding]:
                 continue  # Go comments are documentation, not code
             if (is_java or is_kotlin or is_rust or is_c or is_cpp or is_objc or is_csharp or is_scala or is_swift) and line.strip().startswith("//"):
                 continue  # // comments are documentation, not code
-            if not pattern.search(line):
+            m = pattern.search(line)
+            if not m:
                 continue
             if category == "A01":
                 # Only flag a route when no authorization marker appears
@@ -1687,6 +1809,7 @@ def scan_file(path: Path) -> list[Finding]:
                     line,
                 ):
                     continue
+            confidence, note = _finding_confidence(title, line, m)
             findings.append(
                 Finding(
                     category=category,
@@ -1696,6 +1819,8 @@ def scan_file(path: Path) -> list[Finding]:
                     line=lineno,
                     snippet=line.strip()[:160],
                     recommendation=recommendation,
+                    confidence=confidence,
+                    note=note,
                 )
             )
 
@@ -2321,6 +2446,212 @@ def scan_path(root: Path, include_tests: bool = False) -> list[Finding]:
     return findings
 
 
+# ---------------------------------------------------------------------------
+# AI triage (optional --ai-triage, off by default)
+#
+# After the regex scan, each finding plus its surrounding code goes to
+# Gemini for a verdict: true positive / false positive / uncertain, with
+# one line of reasoning. The scanner stays dependency-free (stdlib only:
+# urllib). The key is the user's own Gemini key (BYOK, same pattern as
+# the Digest Unsubscriber add-on) from the GEMINI_API_KEY environment
+# variable — never hardcoded, never read from anywhere else.
+# ---------------------------------------------------------------------------
+
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_API_URL = (
+    f"https://generativelanguage.googleapis.com/v1beta/models/"
+    f"{GEMINI_MODEL}:generateContent"
+)
+# Findings per Gemini call. Grouped by file, chunked at this size: a
+# 10-finding prompt stays small and the reply stays parseable, while
+# one call per finding would cost a call per finding (269 calls for the
+# examples directory alone).
+TRIAGE_BATCH_SIZE = 10
+
+
+class TriageError(Exception):
+    """One Gemini call failed. Findings are kept without verdicts."""
+
+
+def _finding_context(path: str, lineno: int, radius: int = 3) -> list[str]:
+    """The flagged line plus `radius` lines either side, `>>>` on the flag."""
+    try:
+        lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    start = max(0, lineno - 1 - radius)
+    end = min(len(lines), lineno + radius)
+    out = []
+    for i in range(start, end):
+        marker = ">>>" if i == lineno - 1 else "   "
+        out.append(f"{marker} {i + 1}: {lines[i]}")
+    return out
+
+
+def build_triage_prompt(batch: list[Finding]) -> str:
+    """One prompt for a batch of findings from the same file."""
+    parts = [
+        "You are triaging findings from a regex-based static security scanner. "
+        "For each finding, judge whether the flagged code is a real security issue.",
+        "Reply with JSON only, in exactly this shape:",
+        '{"verdicts": [{"verdict": "true_positive" | "false_positive" | "uncertain", "reason": "one short sentence"}]}',
+        "One entry per finding, in the same order as listed. \"false_positive\" "
+        "means the code is safe as written — for example the match is only "
+        "mentioned in a string, a comment, or documentation, or it is test or "
+        "example data. \"uncertain\" means you cannot tell from the context given.",
+        "",
+        "Findings:",
+    ]
+    for idx, finding in enumerate(batch, start=1):
+        parts.append(f"{idx}. [{finding.category}] {finding.title} ({finding.severity})")
+        parts.append(f"   {finding.file}:{finding.line}: {finding.snippet}")
+        for ctx in _finding_context(finding.file, finding.line):
+            parts.append(f"   {ctx}")
+    return "\n".join(parts)
+
+
+def _gemini_text(payload: dict) -> str | None:
+    """The model's reply text out of a generateContent response envelope."""
+    try:
+        return payload["candidates"][0]["content"]["parts"][0]["text"]
+    except (KeyError, IndexError, TypeError):
+        return None
+
+
+def _call_gemini(prompt: str, api_key: str, timeout: int = 30) -> str:
+    """One generateContent call; returns the model's reply text.
+
+    Raises TriageError on any failure (bad key, quota, network, empty
+    reply) — the caller keeps the findings and notes the failure.
+    """
+    body = json.dumps({
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"responseMimeType": "application/json"},
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        GEMINI_API_URL,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            error = json.loads(exc.read().decode("utf-8", errors="replace"))
+            detail = error.get("error", {}).get("message", "")
+        except Exception:
+            pass
+        raise TriageError(
+            f"Gemini API returned HTTP {exc.code}"
+            + (f": {detail}" if detail else "")
+        )
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise TriageError(f"could not reach the Gemini API ({exc})")
+    text = _gemini_text(payload)
+    if text is None:
+        raise TriageError("the Gemini API reply had no text")
+    return text
+
+
+def parse_triage_response(text: str, expected: int) -> list[dict]:
+    """Parse the model's reply into one {verdict, reason} per finding.
+
+    Returns exactly `expected` entries; anything unparseable becomes
+    "uncertain" so a bad reply never drops a finding.
+    """
+    data = None
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end > start:
+            try:
+                data = json.loads(text[start:end + 1])
+            except json.JSONDecodeError:
+                data = None
+    entries = data.get("verdicts", []) if isinstance(data, dict) else []
+    verdicts: list[dict] = []
+    for i in range(expected):
+        if i < len(entries) and isinstance(entries[i], dict):
+            verdict = str(entries[i].get("verdict", "")).strip().lower()
+            reason = str(entries[i].get("reason", "")).strip()
+            if verdict not in ("true_positive", "false_positive", "uncertain"):
+                verdict = "uncertain"
+                reason = reason or "The AI reply gave an unrecognized verdict."
+            verdicts.append({"verdict": verdict, "reason": reason or "No reason given."})
+        else:
+            verdicts.append({
+                "verdict": "uncertain",
+                "reason": "The AI reply could not be parsed for this finding.",
+            })
+    return verdicts
+
+
+def triage_findings(findings: list[Finding], api_key: str) -> list[str]:
+    """Send findings to Gemini in batches; attach verdicts to the findings.
+
+    Returns a list of short failure notes (empty when everything worked).
+    A failed call leaves its findings without verdicts — the scan results
+    are never lost because triage failed.
+    """
+    notes: list[str] = []
+    by_file: dict[str, list[Finding]] = {}
+    for finding in findings:
+        by_file.setdefault(finding.file, []).append(finding)
+    for path in sorted(by_file):
+        batch_list = by_file[path]
+        for start in range(0, len(batch_list), TRIAGE_BATCH_SIZE):
+            batch = batch_list[start:start + TRIAGE_BATCH_SIZE]
+            try:
+                text = _call_gemini(build_triage_prompt(batch), api_key)
+            except TriageError as exc:
+                notes.append(f"AI triage failed for {path}: {exc}")
+                continue
+            for finding, verdict in zip(batch, parse_triage_response(text, len(batch))):
+                finding.ai_verdict = verdict["verdict"]
+                finding.ai_reasoning = verdict["reason"]
+    return notes
+
+
+def resolve_api_key() -> str:
+    """Gemini API key for --ai-triage, in priority order.
+
+    1. GEMINI_API_KEY environment variable.
+    2. Ask interactively (no echo via getpass, plain input as fallback).
+       The prompted key lives only in memory for this run — it is never
+       saved to disk, and there is no offer to save it.
+    Returns "" when no key is available: the variable is unset and stdin
+    is not a TTY (so there is nobody to ask), or the user entered nothing.
+    The caller then prints the error message telling them to set
+    GEMINI_API_KEY and where to get a key.
+    """
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if key:
+        return key
+    if not sys.stdin.isatty():
+        return ""
+    print(
+        "No GEMINI_API_KEY set. Get a key free at Google AI Studio: "
+        "https://aistudio.google.com",
+        file=sys.stderr,
+    )
+    try:
+        key = getpass.getpass("Gemini API key: ")
+    except Exception:
+        try:
+            key = input("Gemini API key: ")
+        except EOFError:
+            return ""
+    return key.strip()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=f"owasp-top10-scanner {VERSION} — static checks for the OWASP Top 10 (2025)."
@@ -2336,7 +2667,23 @@ def main(argv: list[str] | None = None) -> int:
         "--include-tests", action="store_true",
         help="also scan test files and test directories (skipped by default)",
     )
+    parser.add_argument(
+        "--ai-triage", action="store_true",
+        help="ask Gemini to judge each finding (uses GEMINI_API_KEY, or "
+        "asks for your key interactively; findings are still reported "
+        "if the API call fails)",
+    )
     args = parser.parse_args(argv)
+
+    api_key = resolve_api_key() if args.ai_triage else ""
+    if args.ai_triage and not api_key:
+        print(
+            "error: --ai-triage needs a Gemini API key. Set the "
+            "GEMINI_API_KEY environment variable (get a key free at "
+            "Google AI Studio: https://aistudio.google.com).",
+            file=sys.stderr,
+        )
+        return 2
 
     root = Path(args.path)
     if not root.exists():
@@ -2348,20 +2695,35 @@ def main(argv: list[str] | None = None) -> int:
     findings = [f for f in findings if SEVERITY_RANK[f.severity] >= threshold]
     findings.sort(key=lambda f: (-SEVERITY_RANK[f.severity], f.file, f.line))
 
+    triage_notes: list[str] = []
+    if args.ai_triage:
+        triage_notes = triage_findings(findings, api_key)
+
     if args.json:
         print(json.dumps([f.to_dict() for f in findings], indent=2))
+        for note in triage_notes:
+            print(f"Note: {note}", file=sys.stderr)
     else:
         if not findings:
             print("Summary: No findings. (Heuristics only — a clean scan is not proof of security.)")
         for f in findings:
-            print(f"[{f.severity.upper()}] {f.category} — {f.title}")
+            header = f"[{f.severity.upper()}] {f.category} — {f.title}"
+            if f.confidence == "uncertain":
+                header += " [NOT SURE]"
+            print(header)
             print(f"  {f.file}:{f.line}: {f.snippet}")
+            if f.confidence == "uncertain":
+                print(f"  Not sure: {f.note}")
+            if f.ai_verdict:
+                print(f"  AI triage: {f.ai_verdict.replace('_', ' ').title()} — {f.ai_reasoning}")
             print(f"  Fix: {f.recommendation}\n")
         if findings:
             by_category: dict[str, int] = {}
             for f in findings:
                 by_category[f.category] = by_category.get(f.category, 0) + 1
             print("Summary:", ", ".join(f"{c}: {n}" for c, n in sorted(by_category.items())))
+        for note in triage_notes:
+            print(f"Note: {note}")
 
     return 1 if findings else 0
 

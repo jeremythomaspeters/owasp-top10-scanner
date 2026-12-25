@@ -47,33 +47,33 @@ func openCORS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*") // A02: wildcard CORS
 }
 
-// --- A03: Injection --------------------------------------------------------
+// --- A05: Injection --------------------------------------------------------
 // SQL built by formatting user input into the query string.
 func getUser(db *sql.DB, userID int) {
-	query := fmt.Sprintf("SELECT * FROM users WHERE id = %d", userID) // A03: SQL injection
+	query := fmt.Sprintf("SELECT * FROM users WHERE id = %d", userID) // A05: SQL injection
 	rows, _ := db.Query(query)
 	_ = rows
 }
 
 func getUserByName(db *sql.DB, name string) {
-	rows, _ := db.Query("SELECT * FROM users WHERE name = '" + name + "'") // A03: SQL injection
+	rows, _ := db.Query("SELECT * FROM users WHERE name = '" + name + "'") // A05: SQL injection
 	_ = rows
 }
 
 // Shell command built from input, and a shell invoked with -c.
 func listDir(dir string) {
-	cmd := exec.Command("ls " + dir) // A03: command injection
+	cmd := exec.Command("ls " + dir) // A05: command injection
 	_ = cmd
 }
 
 func runShell(cmd string) {
-	c := exec.Command("sh", "-c", cmd) // A03: shell -c
+	c := exec.Command("sh", "-c", cmd) // A05: shell -c
 	_ = c
 }
 
 // HTML rendered with text/template: no escaping.
 func renderPage(w http.ResponseWriter, data any) {
-	tmpl := template.Must(template.ParseFiles("page.html")) // A03: text/template for HTML
+	tmpl := template.Must(template.ParseFiles("page.html")) // A05: text/template for HTML
 	_ = tmpl.Execute(w, data)
 }
 

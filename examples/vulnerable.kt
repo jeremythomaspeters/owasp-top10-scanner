@@ -43,24 +43,24 @@ val trustAll = object : X509TrustManager {
     override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
 }
 
-// --- A03: Injection --------------------------------------------------------
+// --- A05: Injection --------------------------------------------------------
 // SQL built by interpolating values into the query string.
 fun getUserByName(statement: Statement, name: String) {
-    statement.executeQuery("SELECT * FROM users WHERE name = '$name'") // A03: SQL injection
+    statement.executeQuery("SELECT * FROM users WHERE name = '$name'") // A05: SQL injection
 }
 
 fun getUserById(jdbcTemplate: JdbcTemplate, id: Int, rowMapper: org.springframework.jdbc.core.RowMapper<String>) {
-    jdbcTemplate.query("SELECT * FROM users WHERE id = $id", rowMapper) // A03: SQL injection
+    jdbcTemplate.query("SELECT * FROM users WHERE id = $id", rowMapper) // A05: SQL injection
 }
 
 // Shell command built from input.
 fun listDir(dir: String) {
-    Runtime.getRuntime().exec("ls $dir") // A03: command injection
+    Runtime.getRuntime().exec("ls $dir") // A05: command injection
 }
 
 // XML parsed with no XXE protection.
 fun parseXml(input: InputStream) {
-    val factory = DocumentBuilderFactory.newInstance() // A03: XXE
+    val factory = DocumentBuilderFactory.newInstance() // A05: XXE
     factory.newDocumentBuilder().parse(input)
 }
 

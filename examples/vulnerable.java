@@ -70,33 +70,33 @@ public class Vulnerable {
         };
     }
 
-    // --- A03: Injection --------------------------------------------------------
+    // --- A05: Injection --------------------------------------------------------
     // SQL built by formatting user input into the query string.
     public void getUserByName(Statement statement, String name) throws Exception {
-        String sql = String.format("SELECT * FROM users WHERE name = '%s'", name); // A03: SQL injection
+        String sql = String.format("SELECT * FROM users WHERE name = '%s'", name); // A05: SQL injection
         statement.executeQuery(sql);
     }
 
     public void getUserByEmail(Statement statement, String email) throws Exception {
-        statement.executeQuery("SELECT * FROM users WHERE email = '" + email + "'"); // A03: SQL injection
+        statement.executeQuery("SELECT * FROM users WHERE email = '" + email + "'"); // A05: SQL injection
     }
 
     public void findUsers(javax.persistence.EntityManager em, String name) {
-        em.createQuery("SELECT u FROM User u WHERE u.name = '" + name + "'", Object.class); // A03: SQL injection
+        em.createQuery("SELECT u FROM User u WHERE u.name = '" + name + "'", Object.class); // A05: SQL injection
     }
 
     // Shell command built from input.
     public void listDir(String dir) throws Exception {
-        Runtime.getRuntime().exec("ls " + dir); // A03: command injection
+        Runtime.getRuntime().exec("ls " + dir); // A05: command injection
     }
 
     public void listDir2(String dir) throws Exception {
-        new ProcessBuilder("ls " + dir); // A03: command injection
+        new ProcessBuilder("ls " + dir); // A05: command injection
     }
 
     // XML parsed with no XXE protection.
     public void parseXml(InputStream input) throws Exception {
-        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance(); // A03: XXE
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance(); // A05: XXE
         factory.newDocumentBuilder().parse(input);
     }
 

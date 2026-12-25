@@ -47,7 +47,38 @@ python scanner.py /path/to/your/project --min-severity high --json
 # Scan test files too (skipped by default — fixtures use fake URLs and
 # dummy secrets on purpose, which trips the heuristics)
 python scanner.py /path/to/your/project --include-tests
+
+# Ask Gemini to judge each finding (optional, off by default)
+python scanner.py /path/to/your/project --ai-triage
 ```
+
+## "Not sure" findings
+
+The scanner is a regex heuristic, and it says so when it is not sure. A
+finding whose match is only mentioned inside a string literal — documentation,
+an error message, a check definition — is still reported, but marked
+`[NOT SURE]` with `"confidence": "uncertain"` in JSON, plus a short note
+explaining why. A real call on its own line is reported as usual. The label
+is not a removal: the finding still counts in the summary. Value-based
+checks (a hardcoded secret, a plain-HTTP URL) are never marked not sure just
+for being in a string — for those, the string is the value.
+
+## AI triage (--ai-triage)
+
+After the regex scan, `--ai-triage` sends each finding plus its surrounding
+code to Gemini (model `gemini-3.5-flash-lite`) for a verdict — true positive,
+false positive, or uncertain — with one line of reasoning, shown next to the
+finding (`"ai_verdict"` / `"ai_reasoning"` in JSON). Findings are batched per
+file (up to 10 per call) to keep the number of calls down. If the API call
+fails (bad key, quota, network), the findings are still shown without
+verdicts, plus a short note saying why.
+
+The key is yours (BYOK): the scanner first reads the `GEMINI_API_KEY`
+environment variable. If it is not set, it asks for the key interactively
+(typed without echo) and uses it for that run only. A key entered at the
+prompt is never saved to disk — no config file, no `.env` write, and the
+scanner never offers to save it. Get a key free at Google AI Studio:
+https://aistudio.google.com.
 
 Exit code is `1` when findings are reported at or above the minimum severity,
 `0` when clean — so it can gate a CI pipeline. Test files (`tests/`,
