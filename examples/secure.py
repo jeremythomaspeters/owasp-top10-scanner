@@ -6,6 +6,7 @@ import hashlib
 import os
 import sqlite3
 import subprocess
+from html import escape
 
 import yaml
 from argon2 import PasswordHasher
@@ -89,4 +90,4 @@ app = Flask(__name__)
 def view_user(user_id):
     if current_user.id != user_id and not current_user.is_admin:
         abort(403)  # deny by default
-    return {"user": user_id}
+    return {"user": escape(user_id)}
