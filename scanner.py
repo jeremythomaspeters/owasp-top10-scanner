@@ -8,7 +8,7 @@ heuristic, not proof of a vulnerability: confirm each one by reading the
 surrounding code before reporting or fixing it.
 
 Usage:
-    python scanner.py <path> [--json] [--min-severity high] [--ai-triage]
+    python scanner.py <path> [--json] [--sarif] [--min-severity high] [--ai-triage]
 
 Exit code 0 = no findings at or above the minimum severity, 1 = findings.
 
@@ -2652,12 +2652,214 @@ def resolve_api_key() -> str:
     return key.strip()
 
 
+# ---------------------------------------------------------------------------
+# SARIF output (optional --sarif, off by default)
+#
+# Emits the same findings as --json, but as a SARIF 2.1.0 document so the
+# results can be uploaded to GitHub code scanning (see README.md). The
+# document is printed to stdout; the exit code is the same as text/JSON
+# mode (1 when findings are reported, else 0).
+#
+# Severity mapping (pinned; also documented in README.md):
+#   critical / high -> SARIF level "error"
+#   medium          -> "warning"
+#   low             -> "note"
+# A finding whose confidence is "uncertain" is capped at level "note"
+# whatever its severity — the level says how sure the scanner is, not
+# just how bad the pattern would be. An AI triage verdict never changes
+# the level; it is carried in the result's properties instead.
+# ---------------------------------------------------------------------------
+
+SARIF_SCHEMA_URL = "https://json.schemastore.org/sarif-2.1.0.json"
+SARIF_TOOL_NAME = "owasp-top10-scanner"
+SARIF_INFORMATION_URI = "https://github.com/jeremythomaspeters/owasp-top10-scanner"
+
+# Every check list, in one place, so the SARIF rules array covers every
+# check the scanner can report. The tuples are (category, title,
+# severity, regex, recommendation), as defined above.
+ALL_CHECK_LISTS = (
+    CHECKS, CSS_CHECKS, HTML_CHECKS, PHP_CHECKS, JSON_CHECKS, YAML_CHECKS,
+    RUBY_CHECKS, GO_CHECKS, JAVA_CHECKS, KOTLIN_CHECKS, RUST_CHECKS,
+    C_CHECKS, CPP_CHECKS, OBJC_CHECKS, CSHARP_CHECKS, SCALA_CHECKS,
+    SWIFT_CHECKS,
+)
+
+# Checks that are not in a check list: the inline Finding() calls in
+# scan_file (multi-line or file-level checks that a single regex cannot
+# express). Same tuple shape minus the regex, with the recommendation
+# copied from the Finding() call — the two end-of-life-Python ones are
+# dynamic in the code (they name the version), so the rule text here is
+# the version-free form. Keep this table in sync with scan_file: the
+# tests assert every finding's ruleId is present in the rules array.
+INLINE_SARIF_RULES = [
+    ("A01", "Form without CSRF token", "medium",
+     "Add a CSRF token hidden field to the form and validate it server-side. "
+     "Without one, another site can submit the form as the logged-in user."),
+    ("A07", "Session cookie without HttpOnly or Secure flag", "medium",
+     "Set HttpOnly and Secure (and SameSite=Lax or Strict) on every session "
+     "cookie so it cannot be stolen over plain HTTP or read by scripts."),
+    ("A02", "HTTP server without read/write timeouts", "medium",
+     "Set ReadTimeout and WriteTimeout (and IdleTimeout) on http.Server — "
+     "without them a slow client can hold connections open forever (Slowloris)."),
+    ("A02", "TLS trust accepted without evaluation (URLSession challenge handler)", "high",
+     "Never answer a challenge with credentialForTrust without evaluating the "
+     "trust first (SecTrustEvaluate against the expected host / a pinned CA). "
+     "An unconditional useCredential lets anyone on the network impersonate "
+     "the server (MITM)."),
+    ("A08", "NSKeyedUnarchiver without requiresSecureCoding", "high",
+     "Set unarchiver.requiresSecureCoding = true before decoding, and decode "
+     "only expected classes (decodeTopLevelObject(of:forKey:)). Without secure "
+     "coding, an unarchiver can instantiate arbitrary classes from untrusted data."),
+    ("A05", "XML parser without XXE protection (disallow-doctype-decl)", "high",
+     "Disable DTDs on the factory before parsing: "
+     "factory.setFeature(\"http://apache.org/xml/features/disallow-doctype-decl\", "
+     "true) (and for TransformerFactory, ACCESS_EXTERNAL_DTD to \"\"). Without "
+     "it, an attacker-supplied document can read local files or exhaust the "
+     "parser (XXE / billion laughs)."),
+    ("A02", "TrustManager accepts all certificates (empty checkServerTrusted)", "high",
+     "Never ship an empty checkServerTrusted — it disables certificate "
+     "verification and lets anyone on the network impersonate the server "
+     "(MITM). Validate the chain against the system trust store or a pinned "
+     "CA instead."),
+    ("A02", "Workflow tests end-of-life Python", "low",
+     "Drop end-of-life Python versions from the test matrix: they have had no "
+     "security fixes. Test the versions the project still supports instead."),
+    ("A02", "Requires-Python allows end-of-life Python", "low",
+     "Raise requires-python to a version that still gets security fixes."),
+]
+
+_SARIF_LEVELS = {"critical": "error", "high": "error", "medium": "warning", "low": "note"}
+
+
+def _sarif_rule_id(category: str, title: str) -> str:
+    """Stable rule id for a check: a slug of category + title.
+
+    The scheme is fixed so the same check always produces the same id
+    across runs and across SARIF uploads (GitHub uses the id to track an
+    alert over time): lowercase, every run of non-alphanumeric characters
+    becomes one hyphen, leading/trailing hyphens stripped. E.g.
+    ("A05", "SQL query built with string interpolation") becomes
+    "a05-sql-query-built-with-string-interpolation".
+    """
+    return re.sub(r"[^a-z0-9]+", "-", f"{category}-{title}".lower()).strip("-")
+
+
+def _sarif_level(severity: str) -> str:
+    """SARIF level for a finding severity (see the mapping above)."""
+    return _SARIF_LEVELS[severity]
+
+
+def sarif_rules() -> list[dict]:
+    """One SARIF rule per scanner check, deduplicated by (category, title).
+
+    The same check is defined in more than one check list (e.g. the weak
+    hash check lives in CHECKS, PHP_CHECKS, and C_CHECKS); it appears once
+    here. Rules are sorted by (category, title) so the array is identical
+    on every run.
+    """
+    seen: dict[tuple[str, str], tuple[str, str]] = {}
+    for checks in ALL_CHECK_LISTS:
+        for category, title, severity, _pattern, recommendation in checks:
+            seen.setdefault((category, title), (severity, recommendation))
+    for category, title, severity, recommendation in INLINE_SARIF_RULES:
+        seen.setdefault((category, title), (severity, recommendation))
+    rules = []
+    for (category, title), (severity, recommendation) in sorted(seen.items()):
+        rules.append({
+            "id": _sarif_rule_id(category, title),
+            "shortDescription": {"text": title},
+            "fullDescription": {"text": recommendation},
+            "defaultConfiguration": {"level": _sarif_level(severity)},
+            "properties": {"category": category, "severity": severity},
+        })
+    return rules
+
+
+def _sarif_relative_uri(file: str, base: Path) -> str:
+    """A finding's file as a URI relative to the scan root.
+
+    SARIF locations must be relative (never an absolute path, which would
+    leak the machine's directory layout). A path that would escape the
+    scan root ("../...") falls back to its bare file name.
+    """
+    try:
+        rel = os.path.relpath(file, str(base))
+    except ValueError:
+        return Path(file).name
+    if rel == ".." or rel.startswith(".." + os.sep):
+        return Path(file).name
+    return rel.replace(os.sep, "/")
+
+
+def build_sarif(findings: list[Finding], root: Path) -> dict:
+    """Build the SARIF 2.1.0 document for already-filtered findings.
+
+    `root` is the scan root from the command line: a directory, or the
+    file itself when a single file was scanned (then its parent directory
+    is the base the relative URIs resolve against, via SRCROOT).
+    """
+    base = root if root.is_dir() else root.parent
+    rules = sarif_rules()
+    results = []
+    for f in findings:
+        # Uncertain findings are still reported, capped at "note".
+        level = _sarif_level(f.severity)
+        if f.confidence == "uncertain":
+            level = "note"
+        properties: dict[str, str] = {
+            "confidence": f.confidence,
+            "recommendation": f.recommendation,
+        }
+        if f.note:
+            properties["note"] = f.note
+        if f.ai_verdict:
+            properties["ai_verdict"] = f.ai_verdict
+            properties["ai_reasoning"] = f.ai_reasoning
+        results.append({
+            "ruleId": _sarif_rule_id(f.category, f.title),
+            "level": level,
+            "message": {"text": f"{f.title}: {f.snippet}"},
+            "locations": [{
+                "physicalLocation": {
+                    "artifactLocation": {
+                        "uri": _sarif_relative_uri(f.file, base),
+                        "uriBaseId": "SRCROOT",
+                    },
+                    "region": {"startLine": f.line},
+                },
+            }],
+            "properties": properties,
+        })
+    return {
+        "$schema": SARIF_SCHEMA_URL,
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {"driver": {
+                "name": SARIF_TOOL_NAME,
+                "version": VERSION,
+                "informationUri": SARIF_INFORMATION_URI,
+                "rules": rules,
+            }},
+            "originalUriBaseIds": {
+                "SRCROOT": {"uri": "file://" + str(base.resolve()) + "/"},
+            },
+            "results": results,
+        }],
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=f"owasp-top10-scanner {VERSION} — static checks for the OWASP Top 10 (2025)."
     )
     parser.add_argument("path", help="file or directory to scan")
-    parser.add_argument("--json", action="store_true", help="emit findings as JSON")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true", help="emit findings as JSON")
+    output.add_argument(
+        "--sarif", action="store_true",
+        help="emit findings as SARIF 2.1.0 JSON (for GitHub code scanning); "
+        "cannot be combined with --json",
+    )
     parser.add_argument(
         "--min-severity", default="low",
         choices=list(SEVERITY_RANK),
@@ -2699,7 +2901,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.ai_triage:
         triage_notes = triage_findings(findings, api_key)
 
-    if args.json:
+    if args.sarif:
+        print(json.dumps(build_sarif(findings, root), indent=2))
+        for note in triage_notes:
+            print(f"Note: {note}", file=sys.stderr)
+    elif args.json:
         print(json.dumps([f.to_dict() for f in findings], indent=2))
         for note in triage_notes:
             print(f"Note: {note}", file=sys.stderr)

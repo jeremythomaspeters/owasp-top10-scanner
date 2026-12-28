@@ -87,6 +87,43 @@ Exit code is `1` when findings are reported at or above the minimum severity,
 for the same reason: their fixtures are deliberately fake. Scanning a single
 file directly always scans it, even if it is a test file.
 
+## SARIF output (--sarif)
+
+`--sarif` prints the same findings as `--json`, but as a SARIF 2.1.0
+document, so the results can be uploaded to GitHub code scanning. The exit
+code is the same as the other modes (`1` when findings are reported, `0`
+when clean), and `--min-severity` filters the results the same way.
+`--sarif` and `--json` cannot be combined; passing both is an error.
+
+Severity mapping: `critical` / `high` become SARIF level `"error"`,
+`medium` becomes `"warning"`, `low` becomes `"note"`. A finding whose
+confidence is `"uncertain"` (a `[POSSIBLE FALSE POSITIVE]`) is capped at
+`"note"` whatever its severity. Each result carries the finding's
+`confidence` and, when present, the AI triage verdict (`ai_verdict` /
+`ai_reasoning`) in its `properties`; the verdict never changes the level.
+
+Locations are relative to the scan root, never absolute paths: the
+document's `originalUriBaseIds` has a `SRCROOT` entry for the scanned
+directory (or the scanned file's parent directory), and each result's
+`artifactLocation.uri` is relative to it. Rule ids are stable slugs of
+the check's category and title (e.g. `a05-sql-query-built-with-string-interpolation`),
+so GitHub tracks the same check across runs.
+
+Upload the results in a workflow:
+
+```yaml
+- name: Scan with owasp-top10-scanner
+  run: python scanner.py . --sarif > results.sarif || true
+- name: Upload SARIF to code scanning
+  uses: github/codeql-action/upload-sarif@v3
+  with:
+    sarif_file: results.sarif
+```
+
+(`|| true` keeps the step from failing the job when the scanner exits `1`
+on findings — the upload step still runs and the findings show up in the
+Security tab.)
+
 ## What it checks
 
 | Category | Example patterns flagged |
